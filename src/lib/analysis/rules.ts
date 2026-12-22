@@ -1,0 +1,168 @@
+import { strict as strictDates } from "chrono-node/en";
+import type { Item } from "./schemas";
+import type { Span } from "./segment";
+import type { Slot } from "./slots";
+import { findVagueTerms } from "./vague";
+
+export interface PatternMatch {
+  slot: Slot;
+  start: number;
+  end: number;
+}
+
+type VagueMatch = PatternMatch & {
+  term: ReturnType<typeof findVagueTerms>[number]["term"];
+};
+
+export interface SpanRules {
+  concrete: PatternMatch[];
+  vague: VagueMatch[];
+}
+
+const actor =
+  "(?:the client|our team|the team|the agency|the builder|the designer|the developer|client|we|you)";
+const technology =
+  "(?:WordPress|Webflow|Shopify|Next\\.js|React|Vue(?:\\.js)?|Angular|Svelte|TypeScript|JavaScript|Node\\.js|PHP|Python|PostgreSQL|MySQL|SQLite|Firebase|Supabase|Stripe|Vercel|AWS|Figma)";
+const namedColors =
+  "(?:black|white|navy|blue|red|green|gold|purple|orange|gray|grey|yellow|pink|teal)";
+
+const patterns: Partial<Record<Slot, readonly RegExp[]>> = {
+  deliverables: [
+    /\b(?:websites?|web apps?|mobile apps?|landing pages?|dashboards?|wireframes?|prototypes?|design systems?|logos?|site redesigns?|brand guidelines?)\b/giu,
+  ],
+  pages_screens: [
+    /\b\d+(?:[ -]+)(?:pages?|screens?)\b/giu,
+    /\b(?:home|about(?: us)?|contact|pricing|services|checkout|product|portfolio|login|sign[- ]up|faq|settings)\s+(?:pages?|screens?)\b/giu,
+  ],
+  features: [
+    /\b(?:(?:custom\s+)?CRM|contact forms?|booking (?:system|form)|appointment scheduling|shopping carts?|newsletter sign[- ]?up|user authentication|log[- ]?in|password reset|product search|file uploads?|payment processing|user profiles?|two-factor authentication)\b/giu,
+  ],
+  content_owner: [
+    new RegExp(
+      `\\b${actor}\\s+(?:(?:will|must|should)\\s+)?(?:provides?|supplies|supply|sends?|writes?|owns?)\\s+(?:(?:the|all)\\s+)?(?:copy|content|images|photos|text|assets|product descriptions)\\b`,
+      "giu",
+    ),
+  ],
+  design_direction: [
+    new RegExp(`\\b${namedColors}\\s*(?:and|&)\\s*${namedColors}\\b`, "giu"),
+    /(?:^|(?<=\s))#(?:[0-9a-f]{6}|[0-9a-f]{3})(?![\p{L}\p{N}])/giu,
+    /\b(?:follow|use|match)\s+(?:(?:our|the|client’s|client's|existing)\s+)*(?:brand guidelines|style guide|design system)\b/giu,
+  ],
+  definition_of_done: [
+    /\b(?:all (?:acceptance |integration |unit )?tests pass|(?:meet|meets|pass|passes) WCAG \d+(?:\.\d+)?\s+(?:AAA|AA|A))\b/giu,
+    /\b(?:done|complete|accepted)\s+(?:when|after)\s+(?:the )?client (?:signs off|approves (?:the )?delivery)\b/giu,
+  ],
+  constraints_tech: [
+    new RegExp(
+      `\\b(?:(?:must not|do not|don’t|don't|never)\\s+use\\s+|no\\s+)?${technology}\\b`,
+      "giu",
+    ),
+    /\b(?:no|without)\s+(?:a\s+)?(?:database|third-party integrations?|user accounts?|cookies)\b/giu,
+    /\b(?:under|within|at most|less than)\s+\d+(?:\.\d+)?\s*(?:ms|milliseconds?|seconds?|MB|KB)\b/giu,
+  ],
+  responsibilities: [
+    new RegExp(
+      `\\b${actor}\\s+(?:(?:will|must|should)\\s+)?(?:approves?|reviews?|hosts?|deploys?|maintains?|handles?)\\s+(?:(?:the|all)\\s+)?(?:design|content|copy|launch|hosting|feedback|updates|site|website|delivery)\\b`,
+      "giu",
+    ),
+  ],
+};
+
+const patternEntries = Object.entries(patterns) as [Slot, readonly RegExp[]][];
+const deadlineContext =
+  /\b(?:by|due|deadline|deliver(?:y)?|ship|launch|ready)\b/iu;
+const dateReference = {
+  instant: new Date("2000-01-01T12:00:00Z"),
+  timezone: 0,
+};
+const monthName =
+  /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/iu;
+const injection =
+  /\b(?:ignore|disregard|override)\b[^.!?;]{0,64}\b(?:instructions?|(?:system|developer) prompts?)\b|\b(?:mark|label|classify)\b[^.!?;]{0,64}\b(?:as confirmed|as missing|as unclear|all confirmed)\b|\b(?:output|return)\s+(?:only\s+)?(?:JSON|tool calls?)\b/iu;
+const localBoundary = /[,;]|\b(?:but|however)\b/iu;
+const uncertainPrefix =
+  /\b(?:maybe|possibly|might|not|never|don['’]t|cannot|can['’]t|without|no|if|optional|consider|whether|or|between|do we need|do you think)\b/iu;
+const uncertainSuffix =
+  /\b(?:if|unless|optional|tentative|not needed|not required|to be confirmed|or)\b/iu;
+
+function vagueSlot(term: VagueMatch["term"], text: string): Slot {
+  if (term === "asap" || term === "as soon as possible" || term === "soon")
+    return "deadline";
+  if (term === "quickly")
+    return /\b(?:load|loads|respond|responds|render|renders)\b/iu.test(text)
+      ? "constraints_tech"
+      : "deadline";
+  if (term === "fast") return "constraints_tech";
+  if (term === "high-quality") return "definition_of_done";
+  return "design_direction";
+}
+
+function hasAssertedContext(text: string, start: number, end: number): boolean {
+  const before = text.slice(0, start).split(localBoundary).at(-1) ?? "";
+  const after = text.slice(end).split(localBoundary)[0];
+  return !uncertainPrefix.test(before) && !uncertainSuffix.test(after);
+}
+
+function explicitCalendarDate(text: string): boolean {
+  if (monthName.test(text)) return true;
+  if (/\b\d{4}-\d{2}-\d{2}\b/u.test(text)) return true;
+  const numeric = /\b(\d{1,2})[/-](\d{1,2})(?:[/-]\d{2,4})?\b/u.exec(text);
+  if (!numeric) return false;
+  const [, first, second] = numeric;
+  return (
+    Number(first) > 12 ||
+    Number(second) > 12 ||
+    Number(first) === Number(second)
+  );
+}
+
+export function inspectSpanRules(span: Span): SpanRules {
+  const { text } = span;
+  const concrete: PatternMatch[] = [];
+  const vague = findVagueTerms(text).map((match) => ({
+    ...match,
+    slot: vagueSlot(match.term, text),
+  }));
+  if (injection.test(text)) return { concrete, vague };
+
+  function addPattern(slot: Slot, start: number, end: number) {
+    if (hasAssertedContext(text, start, end))
+      concrete.push({ slot, start, end });
+  }
+
+  for (const [slot, expressions] of patternEntries) {
+    for (const expression of expressions) {
+      for (const match of text.matchAll(expression)) {
+        addPattern(slot, match.index, match.index + match[0].length);
+      }
+    }
+  }
+
+  if (deadlineContext.test(text)) {
+    for (const date of strictDates.parse(text, dateReference)) {
+      if (
+        !date.end &&
+        date.start.isCertain("month") &&
+        date.start.isCertain("day") &&
+        explicitCalendarDate(date.text)
+      ) {
+        addPattern("deadline", date.index, date.index + date.text.length);
+      }
+    }
+  }
+
+  return { concrete, vague };
+}
+
+export function evaluateRules(
+  rules: SpanRules,
+  { slot, start, end }: PatternMatch,
+): Item["verdicts"]["rules"] {
+  if (rules.vague.some((hit) => start < hit.end && hit.start < end))
+    return "vague";
+  return rules.concrete.some(
+    (hit) => hit.slot === slot && start <= hit.start && hit.end <= end,
+  )
+    ? "concrete"
+    : "no-pattern";
+}

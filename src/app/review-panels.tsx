@@ -172,6 +172,7 @@ export function QuestionsPanel({
             <div className="field-content">
               <label className="sr-only" htmlFor={`question-${question.id}`}>
                 {SLOT_LABELS[question.slot]} question
+                {question.qualifier ? ` about ${question.qualifier}` : ""}
               </label>
               <textarea
                 id={`question-${question.id}`}

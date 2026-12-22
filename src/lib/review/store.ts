@@ -1,13 +1,8 @@
 import type { BriefField, Item } from "../analysis/schemas";
+import type { ClientQuestion } from "../analysis/questions";
 import { SLOTS, type Slot } from "../analysis/slots";
 
 export const TO_BE_CONFIRMED = "To be confirmed";
-
-export interface ClientQuestion {
-  id: string;
-  slot: Slot;
-  text: string;
-}
 
 type QuestionRow = ClientQuestion & { edited: boolean };
 

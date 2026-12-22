@@ -38,6 +38,6 @@ describe("copy draft", () => {
       "- [ ] Pages and screens: A \\<draft\\> page — Entered by you \\(not from client\\)",
     );
     expect(markdown).toContain("## Questions for the client");
-    expect(markdown).not.toContain("Which pages should the website include?");
+    expect(markdown).not.toContain("Which pages or screens should we include?");
   });
 });

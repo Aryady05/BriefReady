@@ -60,17 +60,19 @@ it("shares a user answer with the checklist and restores its question on undo", 
   expect(screen.getByText("Entered by you (not from client)")).toBeVisible();
 
   fireEvent.click(screen.getByRole("tab", { name: "Questions" }));
-  const group = screen.getByText("Answered by you (1)").closest("details");
+  const group = screen.getByText("Answered by you (2)").closest("details");
   expect(group).not.toHaveAttribute("open");
   if (!group) throw new Error("Missing answered questions");
   group.open = true;
-  fireEvent.click(within(group).getByRole("button", { name: "Undo answer" }));
+  fireEvent.click(
+    within(group).getAllByRole("button", { name: "Undo answer" })[0],
+  );
   expect(
-    screen.getByRole("textbox", { name: "Deadline question" }),
+    screen.getByRole("textbox", { name: "Deadline question about quickly" }),
   ).toHaveValue(
     "When you say ‘quickly’, what delivery date are you aiming for?",
   );
-  expect(screen.queryByText("Answered by you (1)")).not.toBeInTheDocument();
+  expect(screen.queryByText("Answered by you (2)")).not.toBeInTheDocument();
 });
 
 it("shows the preview limit for custom input and resets to the empty state", () => {
