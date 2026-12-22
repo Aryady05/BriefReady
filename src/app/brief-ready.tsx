@@ -115,6 +115,7 @@ export default function BriefReady() {
       if (requestRef.current !== controller) return;
       dispatch({ type: "receive-review", review: next });
       chooseTab("review");
+      focus("tab-review");
       setActiveIds([]);
       setEditingRequest(false);
     } catch {
@@ -153,9 +154,16 @@ export default function BriefReady() {
     focus(`brief-${item.slot}`);
   }
 
-  function showSource(ids: string[]) {
+  function showSource(ids: string[], jump = false) {
     setActiveIds(ids);
     setEditingRequest(false);
+    if (jump) {
+      requestAnimationFrame(() => {
+        const source = document.getElementById(`source-${ids[0]}`);
+        source?.focus({ preventScroll: true });
+        source?.scrollIntoView?.({ block: "nearest" });
+      });
+    }
   }
 
   async function copy(section: CopySection) {
@@ -401,6 +409,7 @@ export default function BriefReady() {
                 id={`panel-${view}`}
                 role="tabpanel"
                 aria-labelledby={`tab-${view}`}
+                tabIndex={tab === view && !review ? 0 : undefined}
                 hidden={tab !== view}
               >
                 {tab === view &&

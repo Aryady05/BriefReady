@@ -47,6 +47,7 @@ export function OriginalRequest({
       <Fragment key={item.id}>
         {before}
         <button
+          id={`source-${item.id}`}
           type="button"
           className={`source-quote source-${item.label}${active ? " source-active" : ""}`}
           onClick={() => onQuote(item)}

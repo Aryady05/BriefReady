@@ -503,10 +503,45 @@
   .review-evidence {
     grid-column: 1 / -1;
   }
-  .review-evidence p {
-    margin-top: 2px;
+  .why-label {
+    grid-column: 1 / -1;
     color: var(--muted);
-    font-size: 0.82rem;
+    font-size: 0.78rem;
+  }
+
+  .why-label summary {
+    width: fit-content;
+    min-height: 24px;
+    padding: 3px 0;
+    border-radius: 4px;
+  }
+
+  .why-label dl {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+    gap: 9px 12px;
+    margin-top: 5px;
+    padding: 11px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--inset);
+  }
+
+  .why-label dt {
+    color: var(--text);
+    font-weight: 620;
+  }
+  .why-label dd {
+    margin-top: 2px;
+    overflow-wrap: anywhere;
+  }
+  .why-reason {
+    grid-column: 1 / -1;
+  }
+  .why-inline-reason {
+    display: block;
+    margin: 2px 0 0 13px;
+    overflow-wrap: anywhere;
   }
 
   .quote-button {

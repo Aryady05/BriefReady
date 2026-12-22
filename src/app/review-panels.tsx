@@ -15,6 +15,56 @@ const labels = {
   missing: { text: "Missing", icon: "−" },
 } satisfies Record<Item["label"], { text: string; icon: string }>;
 
+const verdictLabels = {
+  confirmed: "Confirmed",
+  unclear: "Unclear",
+  yes: "Yes",
+  no: "No",
+  partial: "Partial support",
+  concrete: "Concrete pattern",
+  vague: "Vague wording",
+  "no-pattern": "No concrete pattern",
+  "not-run": "Not run",
+  unavailable: "Unavailable",
+} satisfies Record<Item["verdicts"][keyof Item["verdicts"]], string>;
+
+function WhyLabel({ item }: { item: Item }) {
+  return (
+    <details className="why-label">
+      <summary>
+        Why this label
+        {item.label === "unclear" && (
+          <span className="why-inline-reason">{item.reason}</span>
+        )}
+      </summary>
+      <dl>
+        <div>
+          <dt>Item</dt>
+          <dd>{item.id}</dd>
+        </div>
+        <div>
+          <dt>Extractor</dt>
+          <dd>{verdictLabels[item.verdicts.extractor]}</dd>
+        </div>
+        <div>
+          <dt>Checker</dt>
+          <dd>{verdictLabels[item.verdicts.checker]}</dd>
+        </div>
+        <div>
+          <dt>Rules</dt>
+          <dd>{verdictLabels[item.verdicts.rules]}</dd>
+        </div>
+        {item.label !== "unclear" && (
+          <div className="why-reason">
+            <dt>Reason</dt>
+            <dd>{item.reason}</dd>
+          </div>
+        )}
+      </dl>
+    </details>
+  );
+}
+
 export function ReviewPanel({
   items,
   onQuote,
@@ -58,9 +108,9 @@ export function ReviewPanel({
                     >
                       {item.quote}
                     </button>
-                    <p>{item.reason}</p>
                   </div>
                 )}
+                <WhyLabel item={item} />
               </li>
             )),
         )}
@@ -97,7 +147,7 @@ interface FieldsPanelProps {
   checklist: boolean;
   onEdit: (slot: Slot, text: string) => void;
   onUndo: (slot: Slot) => void;
-  onSource: (ids: string[]) => void;
+  onSource: (ids: string[], jump?: boolean) => void;
 }
 
 export function FieldsPanel({
@@ -124,7 +174,7 @@ export function FieldsPanel({
                   <button
                     type="button"
                     className="text-button"
-                    onClick={() => onSource(field.itemIds)}
+                    onClick={() => onSource(field.itemIds, true)}
                   >
                     {field.itemIds.length > 1 ? "Show quotes" : "Show quote"}
                   </button>
