@@ -1,13 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 import { analyzeRequest, type BatchStatus } from "./client";
 import { inspectRequest } from "./consensus";
-import { validateExtractions, type ModelSpan } from "./protocol";
+import {
+  validateExtractions,
+  type BatchResponse,
+  type ModelSpan,
+} from "./protocol";
 import {
   containsContactDetails,
   originalValueOffsets,
   redactSpans,
 } from "./redact";
-import type { Extraction } from "./schemas";
 
 describe("local contact redaction", () => {
   it("masks contact details across hard wraps and clause boundaries while preserving raw evidence", () => {
@@ -66,21 +69,25 @@ describe("local contact redaction", () => {
 describe("analysis transport", () => {
   it("sends only redacted span IDs and text and grounds the model response in raw wording", async () => {
     const sendBatch = vi.fn(
-      async ([span]: readonly ModelSpan[]): Promise<Extraction[]> => {
+      async ([span]: readonly ModelSpan[]): Promise<BatchResponse> => {
         const valueStart = span.text.indexOf("15 pages");
-        return [
-          {
-            spanId: span.id,
-            slot: "pages_screens",
-            label: "confirmed",
-            valueStart,
-            valueEnd: valueStart + 8,
-            reason: "explicit requirement",
-          },
-        ];
+        return {
+          checkerMode: "required",
+          items: [
+            {
+              spanId: span.id,
+              slot: "pages_screens",
+              label: "confirmed",
+              valueStart,
+              valueEnd: valueStart + 8,
+              reason: "explicit requirement",
+              supported: "yes",
+            },
+          ],
+        };
       },
     );
-    const raw = "Email contact@example.com about 15 pages";
+    const raw = "For contact@example.com, build 15 pages";
     const result = await analyzeRequest(raw, {
       signal: new AbortController().signal,
       sendBatch,
@@ -88,13 +95,12 @@ describe("analysis transport", () => {
     });
 
     expect(sendBatch.mock.calls[0][0]).toEqual([
-      { id: "S1", text: "Email [EMAIL] about 15 pages" },
+      { id: "S1", text: "For [EMAIL], build 15 pages" },
     ]);
     const item = result.items.find(({ slot }) => slot === "pages_screens");
     expect(item).toMatchObject({
-      label: "unclear",
+      label: "confirmed",
       quote: "15 pages",
-      reason: "checker unavailable",
     });
     expect(item?.quote).toBe(raw.slice(item?.start ?? 0, item?.end ?? 0));
     expect(result.details.redactions[0].text).toBe("contact@example.com");
@@ -110,10 +116,12 @@ describe("analysis transport", () => {
     paragraphs[16] = `Build 15 pages. ${paragraphs[16]}`;
     const raw = paragraphs.join(" ");
     const updates: (readonly BatchStatus[])[] = [];
-    const sendBatch = vi.fn(async (spans: readonly ModelSpan[]) => {
-      if (spans[0].id === "S16") throw new Error("Provider unavailable");
-      return [];
-    });
+    const sendBatch = vi.fn(
+      async (spans: readonly ModelSpan[]): Promise<BatchResponse> => {
+        if (spans[0].id === "S16") throw new Error("Provider unavailable");
+        return { checkerMode: "required", items: [] };
+      },
+    );
     const result = await analyzeRequest(raw, {
       signal: new AbortController().signal,
       sendBatch,
@@ -137,6 +145,7 @@ describe("analysis transport", () => {
       firstSpan: "S16",
       lastSpan: "S30",
       status: "not analysed",
+      failedStage: "extractor",
     });
     expect(result.items).toContainEqual(
       expect.objectContaining({
@@ -147,6 +156,51 @@ describe("analysis transport", () => {
     );
     expect(result.items.some(({ label }) => label === "confirmed")).toBe(false);
   });
+
+  it.each([
+    ["required", "no", "15 pages", "unclear"],
+    ["required", "partial", "15 pages", "unclear"],
+    ["required", "unavailable", "15 pages", "unclear"],
+    ["required", "not-run", "15 pages", "unclear"],
+    ["off", "not-run", "15 pages", "confirmed"],
+    ["off", "not-run", "many pages", "unclear"],
+  ] as const)(
+    "uses checker mode %s and verdict %s for %s",
+    async (checkerMode, supported, phrase, label) => {
+      const result = await analyzeRequest(`Build ${phrase}`, {
+        signal: new AbortController().signal,
+        onProgress: () => {},
+        sendBatch: async () => ({
+          checkerMode,
+          items: [
+            {
+              spanId: "S1",
+              slot: "pages_screens",
+              label: "confirmed",
+              valueStart: 6,
+              valueEnd: 6 + phrase.length,
+              reason: "explicit requirement",
+              supported,
+            },
+          ],
+        }),
+      });
+
+      expect(result.details.checkerMode).toBe(checkerMode);
+      const item = result.items.find(({ quote }) => quote === phrase);
+      expect(item?.label).toBe(label);
+      if (
+        checkerMode === "required" &&
+        (supported === "unavailable" || supported === "not-run")
+      ) {
+        expect(result.details.batches[0]).toMatchObject({
+          status: "not analysed",
+          failedStage: "checker",
+        });
+        expect(item?.reason).toBe("checker unavailable");
+      }
+    },
+  );
 
   it("validates each structured row against the exact sent span IDs and lengths", () => {
     const valid = {

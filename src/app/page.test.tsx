@@ -20,6 +20,7 @@ async function openExample() {
     "fetch",
     vi.fn().mockResolvedValue(
       Response.json({
+        checkerMode: "required",
         items: [
           {
             spanId: "S1",
@@ -28,6 +29,7 @@ async function openExample() {
             valueStart: 15,
             valueEnd: 22,
             reason: "explicit requirement",
+            supported: "yes",
           },
         ],
       }),
@@ -46,7 +48,7 @@ it("opens the example and navigates between verbatim source quotes and brief fie
   await openExample();
   const original = screen.getByRole("region", { name: "Original request" });
   const review = screen.getByRole("tabpanel", { name: "Review" });
-  expect(within(review).getByText("0 Confirmed")).toBeVisible();
+  expect(within(review).getByText("1 Confirmed")).toBeVisible();
   expect(within(review).getByRole("button", { name: "modern" })).toBeVisible();
   expect(within(review).getByRole("button", { name: "quickly" })).toBeVisible();
 
@@ -58,9 +60,7 @@ it("opens the example and navigates between verbatim source quotes and brief fie
     within(original).getByRole("button", { name: /^modern\./u }),
   ).toHaveClass("source-active");
 
-  fireEvent.click(
-    within(original).getByRole("button", { name: /^website\./u }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Show quote" }));
   expect(
     within(original).getByRole("button", { name: /^website\./u }),
   ).toHaveClass("source-active");

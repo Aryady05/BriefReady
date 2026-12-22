@@ -77,11 +77,12 @@ export function BatchProgress({
   if (!batches.length) return null;
   return (
     <ul className="batch-progress" aria-label="Analysis batches">
-      {batches.map(({ firstSpan, lastSpan, status }, index) => (
+      {batches.map(({ firstSpan, lastSpan, status, failedStage }, index) => (
         <li key={firstSpan}>
           Batch {index + 1} (
           {firstSpan === lastSpan ? firstSpan : `${firstSpan}–${lastSpan}`}) ·{" "}
           {status}
+          {failedStage === "checker" && " (checker unavailable)"}
         </li>
       ))}
     </ul>

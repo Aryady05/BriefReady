@@ -6,8 +6,12 @@ import {
   type GroundingInput,
 } from "./consensus";
 import {
-  extractionResponseSchema,
+  batchResponseSchema,
+  extractionKey,
   MODEL_TIMEOUT_MS,
+  type BatchItem,
+  type BatchResponse,
+  type CheckerMode,
   type ModelSpan,
 } from "./protocol";
 import {
@@ -16,7 +20,6 @@ import {
   type RedactedSpan,
   type Redaction,
 } from "./redact";
-import type { Extraction } from "./schemas";
 
 const LONG_REQUEST_WORDS = 600;
 const SPANS_PER_BATCH = 15;
@@ -25,18 +28,20 @@ export interface BatchStatus {
   firstSpan: string;
   lastSpan: string;
   status: "pending" | "analysed" | "not analysed";
+  failedStage?: "extractor" | "checker";
 }
 
 export interface AnalysisDetails {
   batches: readonly BatchStatus[];
   redactions: readonly Redaction[];
   shortRequest: boolean;
+  checkerMode: CheckerMode;
 }
 
 type RequestBatch = (
   spans: readonly ModelSpan[],
   signal: AbortSignal,
-) => Promise<Extraction[]>;
+) => Promise<BatchResponse>;
 
 async function requestBatch(spans: readonly ModelSpan[], signal: AbortSignal) {
   const result = await fetch("/api/analyze", {
@@ -46,12 +51,12 @@ async function requestBatch(spans: readonly ModelSpan[], signal: AbortSignal) {
     cache: "no-store",
     signal: AbortSignal.any([
       signal,
-      AbortSignal.timeout(MODEL_TIMEOUT_MS + 5_000),
+      AbortSignal.timeout(2 * MODEL_TIMEOUT_MS + 5_000),
     ]),
   });
   if (!result.ok) throw new Error("The extraction batch failed.");
   const data: unknown = await result.json();
-  return extractionResponseSchema.parse(data).items;
+  return batchResponseSchema.parse(data);
 }
 
 function groupSpans(
@@ -70,8 +75,8 @@ function groupSpans(
 
 function restoreOffsets(
   batch: readonly RedactedSpan[],
-  items: readonly Extraction[],
-): GroundingInput[] {
+  items: readonly BatchItem[],
+): (GroundingInput & { supported: BatchItem["supported"] })[] {
   const byId = new Map(batch.map((span) => [span.id, span]));
   return items.flatMap((item) => {
     const span = byId.get(item.spanId);
@@ -109,11 +114,27 @@ export async function analyzeRequest(
     groups.map(async (group, index) => {
       const spans = group.map(({ id, text }) => ({ id, text }));
       try {
-        const items = await sendBatch(spans, signal);
-        batches[index] = { ...batches[index], status: "analysed" };
-        return restoreOffsets(group, items);
+        const { items, checkerMode } = await sendBatch(spans, signal);
+        const checkFailed =
+          checkerMode === "required" &&
+          items.some(
+            ({ supported }) =>
+              supported === "unavailable" || supported === "not-run",
+          );
+        batches[index] = checkFailed
+          ? {
+              ...batches[index],
+              status: "not analysed",
+              failedStage: "checker",
+            }
+          : { ...batches[index], status: "analysed" };
+        return { items: restoreOffsets(group, items), checkerMode };
       } catch (error) {
-        batches[index] = { ...batches[index], status: "not analysed" };
+        batches[index] = {
+          ...batches[index],
+          status: "not analysed",
+          failedStage: "extractor",
+        };
         throw error;
       } finally {
         if (!signal.aborted) onProgress([...batches]);
@@ -122,20 +143,38 @@ export async function analyzeRequest(
   );
   signal.throwIfAborted();
 
+  const modes = outcomes.flatMap((outcome) =>
+    outcome.status === "fulfilled" ? [outcome.value.checkerMode] : [],
+  );
+  const checkerMode: CheckerMode =
+    modes.length && modes.every((mode) => mode === "off") ? "off" : "required";
   const extractions = outcomes.flatMap((outcome, index) => {
-    if (outcome.status === "fulfilled") return outcome.value;
+    if (outcome.status === "fulfilled") return outcome.value.items;
     const failedIds = new Set(groups[index].map(({ id }) => id));
     return patternFallback(
       inspection,
       inspection.spans.filter(({ id }) => failedIds.has(id)),
-    );
+    ).map((item) => ({ ...item, supported: "unavailable" as const }));
   });
 
   const candidates = groundExtractions(inspection, extractions);
+  const byKey = new Map(
+    extractions.map((item) => [extractionKey(item), item.supported]),
+  );
+  const checkerVerdicts = new Map(
+    candidates.map(
+      (item) =>
+        [item.id, byKey.get(extractionKey(item)) ?? "unavailable"] as const,
+    ),
+  );
   const details: AnalysisDetails = {
     batches,
     redactions,
     shortRequest: wordCount <= 4,
+    checkerMode,
   };
-  return { ...assembleReview(inspection, candidates, new Map()), details };
+  return {
+    ...assembleReview(inspection, candidates, checkerVerdicts, checkerMode),
+    details,
+  };
 }

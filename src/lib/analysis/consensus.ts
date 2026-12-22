@@ -1,4 +1,5 @@
 import { normalizeRequest } from "./normalize";
+import type { CheckerMode } from "./protocol";
 import { generateQuestions, type VagueFlag } from "./questions";
 import { evaluateRules, inspectSpanRules } from "./rules";
 import type { Extraction, Item } from "./schemas";
@@ -6,7 +7,6 @@ import { getRawSpanValue, segmentRequest, type Span } from "./segment";
 import { SLOTS } from "./slots";
 
 type Verdicts = Item["verdicts"];
-export type CheckerMode = "required" | "off";
 
 export function decideConsensus(
   verdicts: Verdicts,

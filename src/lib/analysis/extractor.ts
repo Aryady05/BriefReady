@@ -1,7 +1,11 @@
 import "server-only";
 import { z } from "zod/v3";
 import { callStructuredModel } from "../llm";
-import { validateExtractions, type ModelSpan } from "./protocol";
+import {
+  validateExtractions,
+  wrapClientData,
+  type ModelSpan,
+} from "./protocol";
 import { extractionSchema } from "./schemas";
 import { SLOT_LABELS, SLOTS } from "./slots";
 
@@ -24,14 +28,10 @@ export async function extractRequirements(
       items: z.array(extractionSchema.extend({ spanId: z.enum(ids) })),
     })
     .strict();
-  const data = JSON.stringify(spans)
-    .replaceAll("<", "\\u003c")
-    .replaceAll(">", "\\u003e");
-
   const result = await callStructuredModel({
     name: "submit_extractions",
     instructions,
-    input: `<CLIENT_DATA>\n${data}\n</CLIENT_DATA>`,
+    input: wrapClientData(spans),
     schema,
     signal,
   });

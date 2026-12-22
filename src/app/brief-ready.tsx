@@ -63,7 +63,7 @@ export default function BriefReady() {
   const batches = review?.details?.batches ?? [];
   const failed = batches.some(({ status }) => status === "not analysed");
   const limited =
-    failed && !batches.some(({ status }) => status === "analysed");
+    failed && batches.every(({ failedStage }) => failedStage === "extractor");
   const outputLabel =
     tab === "brief"
       ? "Draft brief"
@@ -436,10 +436,11 @@ export default function BriefReady() {
                           </p>
                           <BatchProgress batches={batches} />
                         </div>
-                      ) : (
+                      ) : null}
+                      {review.details?.checkerMode === "off" && (
                         <p className="analysis-note review-note">
-                          Extracted requirements stay Unclear until the checker
-                          is connected.
+                          Checker is off. Confirmation uses the extractor and
+                          local rules.
                         </p>
                       )}
                       <ReviewPanel
@@ -533,8 +534,8 @@ export default function BriefReady() {
           <h2>About this analysis</h2>
           <p>
             The original request stays in this browser session. BriefReady sends
-            text to Google Gemini after redacting email addresses and phone
-            numbers.
+            text to Google Gemini for extraction and, when enabled, checking,
+            after redacting email addresses and phone numbers.
           </p>
         </footer>
       </main>

@@ -8,6 +8,11 @@ const startOffset = z.number().int().nonnegative();
 const endOffset = z.number().int().min(1);
 const extractorLabel = z.enum(["confirmed", "unclear"]);
 const checkerSupport = z.enum(["yes", "no", "partial"]);
+export const checkerVerdictSchema = z.enum([
+  ...checkerSupport.options,
+  "unavailable",
+  "not-run",
+]);
 
 // Keep provider schemas flat. Validate ranges against the actual span separately.
 export const extractionSchema = z
@@ -47,7 +52,7 @@ export const itemSchema = z
           "unavailable",
           "not-run",
         ]),
-        checker: z.enum([...checkerSupport.options, "unavailable", "not-run"]),
+        checker: checkerVerdictSchema,
         rules: z.enum(["concrete", "vague", "no-pattern", "not-run"]),
       })
       .strict(),

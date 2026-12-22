@@ -7,5 +7,12 @@ export default defineConfig({
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },
-  test: { environment: "jsdom" },
+  test: {
+    environment: "jsdom",
+    alias: {
+      "server-only": fileURLToPath(
+        import.meta.resolve("next/dist/compiled/server-only/empty.js"),
+      ),
+    },
+  },
 });
