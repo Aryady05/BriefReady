@@ -2,6 +2,8 @@
 
 BriefReady turns one informal client request into an editable project brief, deliverables checklist, and prioritized questions. Review the original wording beside each decision, then copy the outputs as plain text or Markdown.
 
+[Open BriefReady on Vercel](https://briefready-gamma-three.vercel.app)
+
 ## Run locally
 
 Use Node.js 24.15 or newer and npm.
@@ -34,7 +36,7 @@ The server startup check requires the key and model variables. Keep both local e
 
 Install the smoke test browser with `npx playwright install --with-deps chromium`. The adversarial tests and browser smoke use deterministic provider fixtures. They exercise prompt-injection handling, conflicts, offsets, redaction, timeouts, and review behavior without calling Google. The Chromium test also checks keyboard tabs, quote focus, clipboard output, text and control contrast in both themes, and layout at 320px.
 
-Live Gemini verification is tracked separately. Google returned 503 and 504 on previous full extraction requests. The application displayed the limited-mode banner and kept pattern hits Unclear.
+The production browser check loaded the public site and verified the example’s exact vague wording and Missing deadline. The live Analyze request returned HTTP 503 and displayed limited mode. A successful extraction and checker run against the configured Google model remains unverified.
 
 ## Deploy
 
