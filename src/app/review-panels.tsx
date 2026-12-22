@@ -1,3 +1,4 @@
+import type { BatchStatus } from "@/lib/analysis/client";
 import type { Item } from "@/lib/analysis/schemas";
 import { SLOT_LABELS, type Slot } from "@/lib/analysis/slots";
 import { CHECKLIST_PROVENANCE, EDITED_PROVENANCE } from "@/lib/review/export";
@@ -17,11 +18,15 @@ const labels = {
 export function ReviewPanel({
   items,
   onQuote,
+  missingFirst,
 }: {
   items: readonly Item[];
   onQuote: (item: Item) => void;
+  missingFirst?: boolean;
 }) {
-  const ordered = Object.keys(labels) as Item["label"][];
+  const ordered: Item["label"][] = missingFirst
+    ? ["missing", "unclear", "confirmed"]
+    : ["confirmed", "unclear", "missing"];
   return (
     <>
       <div className="review-summary" role="group" aria-label="Review status">
@@ -61,6 +66,25 @@ export function ReviewPanel({
         )}
       </ul>
     </>
+  );
+}
+
+export function BatchProgress({
+  batches,
+}: {
+  batches: readonly BatchStatus[];
+}) {
+  if (!batches.length) return null;
+  return (
+    <ul className="batch-progress" aria-label="Analysis batches">
+      {batches.map(({ firstSpan, lastSpan, status }, index) => (
+        <li key={firstSpan}>
+          Batch {index + 1} (
+          {firstSpan === lastSpan ? firstSpan : `${firstSpan}–${lastSpan}`}) ·{" "}
+          {status}
+        </li>
+      ))}
+    </ul>
   );
 }
 

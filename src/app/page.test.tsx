@@ -7,25 +7,46 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import Home from "./page";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
-function openExample() {
+async function openExample() {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue(
+      Response.json({
+        items: [
+          {
+            spanId: "S1",
+            slot: "deliverables",
+            label: "confirmed",
+            valueStart: 15,
+            valueEnd: 22,
+            reason: "explicit requirement",
+          },
+        ],
+      }),
+    ),
+  );
   render(<Home />);
   fireEvent.click(screen.getByRole("button", { name: "Try example" }));
   expect(screen.getByRole("textbox", { name: "Client request" })).toHaveValue(
     "Build a modern website quickly",
   );
   fireEvent.click(screen.getByRole("button", { name: "Analyze request" }));
+  await screen.findByRole("button", { name: "Edit request" });
 }
 
 it("opens the example and navigates between verbatim source quotes and brief fields", async () => {
-  openExample();
+  await openExample();
   const original = screen.getByRole("region", { name: "Original request" });
   const review = screen.getByRole("tabpanel", { name: "Review" });
-  expect(within(review).getByText("1 Confirmed")).toBeVisible();
+  expect(within(review).getByText("0 Confirmed")).toBeVisible();
   expect(within(review).getByRole("button", { name: "modern" })).toBeVisible();
   expect(within(review).getByRole("button", { name: "quickly" })).toBeVisible();
 
@@ -37,14 +58,16 @@ it("opens the example and navigates between verbatim source quotes and brief fie
     within(original).getByRole("button", { name: /^modern\./u }),
   ).toHaveClass("source-active");
 
-  fireEvent.click(screen.getByRole("button", { name: "Show quote" }));
+  fireEvent.click(
+    within(original).getByRole("button", { name: /^website\./u }),
+  );
   expect(
     within(original).getByRole("button", { name: /^website\./u }),
   ).toHaveClass("source-active");
 });
 
-it("shares a user answer with the checklist and restores its question on undo", () => {
-  openExample();
+it("shares a user answer with the checklist and restores its question on undo", async () => {
+  await openExample();
   fireEvent.click(screen.getByRole("tab", { name: "Brief" }));
   fireEvent.change(screen.getByRole("textbox", { name: "Deadline" }), {
     target: { value: "21 July" },
@@ -75,15 +98,29 @@ it("shares a user answer with the checklist and restores its question on undo", 
   expect(screen.queryByText("Answered by you (2)")).not.toBeInTheDocument();
 });
 
-it("shows the preview limit for custom input and resets to the empty state", () => {
+it("shows limited mode for a failed request and resets to the empty state", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockRejectedValue(new Error("Network unavailable")),
+  );
   render(<Home />);
   const input = screen.getByRole("textbox", { name: "Client request" });
   const analyze = screen.getByRole("button", { name: "Analyze request" });
   expect(analyze).toBeDisabled();
   fireEvent.change(input, { target: { value: "A custom request" } });
   fireEvent.click(analyze);
-  expect(screen.getByRole("alert")).toHaveTextContent("Select Try example");
+  expect(
+    await screen.findByText("Limited mode: pattern rules only"),
+  ).toBeVisible();
+  expect(
+    screen.getByText("Request names almost nothing concrete"),
+  ).toBeVisible();
+  expect(screen.getByText(/Batch 1.+not analysed/u)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Reset" }));
-  expect(input).toHaveValue("");
-  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "Client request" })).toHaveValue(
+    "",
+  );
+  expect(
+    screen.queryByText("Limited mode: pattern rules only"),
+  ).not.toBeInTheDocument();
 });

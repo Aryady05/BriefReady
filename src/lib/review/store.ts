@@ -1,5 +1,6 @@
 import type { BriefField, Item } from "../analysis/schemas";
 import type { ClientQuestion } from "../analysis/questions";
+import type { AnalysisDetails } from "../analysis/client";
 import { SLOTS, type Slot } from "../analysis/slots";
 
 export const TO_BE_CONFIRMED = "To be confirmed";
@@ -10,6 +11,7 @@ export interface Review {
   raw: string;
   items: readonly Item[];
   questions: readonly ClientQuestion[];
+  details?: AnalysisDetails;
 }
 
 export interface ReviewState {

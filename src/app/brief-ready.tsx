@@ -1,9 +1,16 @@
 "use client";
 
-import { useReducer, useState, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useReducer,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
+import { analyzeRequest, type BatchStatus } from "@/lib/analysis/client";
 import type { Item } from "@/lib/analysis/schemas";
 import { SLOT_LABELS } from "@/lib/analysis/slots";
-import { EXAMPLE_REQUEST, EXAMPLE_REVIEW } from "@/lib/review/example";
+import { EXAMPLE_REQUEST } from "@/lib/review/example";
 import {
   formatCopy,
   type CopyFormat,
@@ -18,7 +25,12 @@ import {
   selectReviewDiff,
 } from "@/lib/review/store";
 import { OriginalRequest } from "./original-request";
-import { FieldsPanel, QuestionsPanel, ReviewPanel } from "./review-panels";
+import {
+  BatchProgress,
+  FieldsPanel,
+  QuestionsPanel,
+  ReviewPanel,
+} from "./review-panels";
 
 const tabs = ["review", "brief", "checklist", "questions"] as const;
 type Tab = (typeof tabs)[number];
@@ -40,10 +52,18 @@ export default function BriefReady() {
   const [theme, setTheme] = useState<"light" | "dark">();
   const [error, setError] = useState("");
   const [copyNotice, setCopyNotice] = useState("");
+  const [progress, setProgress] = useState<readonly BatchStatus[] | null>(null);
+  const requestRef = useRef<AbortController | null>(null);
+
+  useEffect(() => () => requestRef.current?.abort(), []);
 
   const { review } = state;
   const reviewDiff = selectReviewDiff(state);
   const showingOriginal = review && !editingRequest;
+  const batches = review?.details?.batches ?? [];
+  const failed = batches.some(({ status }) => status === "not analysed");
+  const limited =
+    failed && !batches.some(({ status }) => status === "analysed");
   const outputLabel =
     tab === "brief"
       ? "Draft brief"
@@ -80,18 +100,32 @@ export default function BriefReady() {
     focus(`tab-${next}`);
   }
 
-  function analyse() {
-    if (state.draft !== EXAMPLE_REQUEST) {
-      setError(
-        "This preview can analyze the built-in example. Select Try example to load it.",
-      );
-      return;
-    }
-    dispatch({ type: "receive-review", review: EXAMPLE_REVIEW });
-    chooseTab("review");
-    setActiveIds([]);
-    setEditingRequest(false);
+  async function analyze() {
+    if (requestRef.current || !state.draft.trim()) return;
+    const controller = new AbortController();
+    requestRef.current = controller;
+    setProgress([]);
     setError("");
+
+    try {
+      const next = await analyzeRequest(state.draft, {
+        signal: controller.signal,
+        onProgress: setProgress,
+      });
+      if (requestRef.current !== controller) return;
+      dispatch({ type: "receive-review", review: next });
+      chooseTab("review");
+      setActiveIds([]);
+      setEditingRequest(false);
+    } catch {
+      if (requestRef.current === controller)
+        setError("The request could not be analyzed. Please try again.");
+    } finally {
+      if (requestRef.current === controller) {
+        requestRef.current = null;
+        setProgress(null);
+      }
+    }
   }
 
   function tryExample() {
@@ -102,6 +136,9 @@ export default function BriefReady() {
   }
 
   function reset() {
+    requestRef.current?.abort();
+    requestRef.current = null;
+    setProgress(null);
     dispatch({ type: "reset" });
     chooseTab("review");
     setEditingRequest(true);
@@ -184,6 +221,7 @@ export default function BriefReady() {
                 type="button"
                 className="text-button"
                 onClick={tryExample}
+                disabled={progress !== null}
               >
                 Try example
               </button>
@@ -206,6 +244,7 @@ export default function BriefReady() {
                     className="request-input"
                     placeholder="Paste a single chat message or email…"
                     value={state.draft}
+                    readOnly={progress !== null}
                     onChange={(event) => {
                       dispatch({ type: "set-draft", text: event.target.value });
                       setError("");
@@ -213,6 +252,32 @@ export default function BriefReady() {
                   />
                 </>
               )}
+              {showingOriginal &&
+                review.details &&
+                (review.details.redactions.length ? (
+                  <details className="redactions">
+                    <summary>
+                      Redacted contact details (
+                      {review.details.redactions.length})
+                    </summary>
+                    <ul>
+                      {review.details.redactions.map(
+                        ({ kind, start, text }) => (
+                          <li key={start}>
+                            <strong>
+                              {kind === "email" ? "Email" : "Phone"}
+                            </strong>
+                            <span>{text}</span>
+                          </li>
+                        ),
+                      )}
+                    </ul>
+                  </details>
+                ) : (
+                  <p className="analysis-note">
+                    No email addresses or phone numbers were redacted.
+                  </p>
+                ))}
               {error && (
                 <p className="error" role="alert">
                   {error}
@@ -234,10 +299,10 @@ export default function BriefReady() {
                   <button
                     type="button"
                     className="button primary"
-                    onClick={analyse}
-                    disabled={!state.draft.trim()}
+                    onClick={() => void analyze()}
+                    disabled={!state.draft.trim() || progress !== null}
                   >
-                    Analyze request
+                    {progress === null ? "Analyze request" : "Analyzing…"}
                   </button>
                 )}
                 <button
@@ -249,6 +314,12 @@ export default function BriefReady() {
                   Reset
                 </button>
               </div>
+              {!showingOriginal && (
+                <p className="analysis-note">
+                  Email addresses and phone numbers are redacted before sending
+                  text to Google Gemini.
+                </p>
+              )}
             </div>
           </section>
 
@@ -274,10 +345,24 @@ export default function BriefReady() {
               ))}
             </div>
 
+            {progress !== null && (
+              <div className="analysis-notice" role="status">
+                <p>Analyzing request…</p>
+                <BatchProgress batches={progress} />
+              </div>
+            )}
+
             {state.pendingReview && (
               <div className="diff-panel" aria-labelledby="diff-heading">
                 <h2 id="diff-heading">Review re-analysis</h2>
                 <p>Your edits will stay with either choice.</p>
+                {state.pendingReview.details?.batches.some(
+                  ({ status }) => status === "not analysed",
+                ) && (
+                  <BatchProgress
+                    batches={state.pendingReview.details.batches}
+                  />
+                )}
                 {reviewDiff.length ? (
                   <ul>
                     {reviewDiff.map(({ slot, before, after }) => (
@@ -336,7 +421,33 @@ export default function BriefReady() {
                       </p>
                     </div>
                   ) : view === "review" ? (
-                    <ReviewPanel items={review.items} onQuote={goToBrief} />
+                    <>
+                      {review.details?.shortRequest && (
+                        <p className="analysis-notice">
+                          Request names almost nothing concrete
+                        </p>
+                      )}
+                      {failed ? (
+                        <div className="analysis-notice">
+                          <p>
+                            {limited
+                              ? "Limited mode: pattern rules only"
+                              : "Some batches could not be analysed"}
+                          </p>
+                          <BatchProgress batches={batches} />
+                        </div>
+                      ) : (
+                        <p className="analysis-note review-note">
+                          Extracted requirements stay Unclear until the checker
+                          is connected.
+                        </p>
+                      )}
+                      <ReviewPanel
+                        items={review.items}
+                        onQuote={goToBrief}
+                        missingFirst={review.details?.shortRequest}
+                      />
+                    </>
                   ) : (
                     <>
                       <div className="output-heading">
@@ -421,9 +532,9 @@ export default function BriefReady() {
         <footer className="about">
           <h2>About this analysis</h2>
           <p>
-            The original request stays in this browser session. Live analysis
-            will send text to Google Gemini after redacting email addresses and
-            phone numbers. This preview uses a built-in example.
+            The original request stays in this browser session. BriefReady sends
+            text to Google Gemini after redacting email addresses and phone
+            numbers.
           </p>
         </footer>
       </main>

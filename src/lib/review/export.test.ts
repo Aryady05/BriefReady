@@ -1,14 +1,36 @@
 import { describe, expect, it } from "vitest";
-import { EXAMPLE_REQUEST, EXAMPLE_REVIEW } from "./example";
+import {
+  assembleReview,
+  groundExtractions,
+  inspectRequest,
+} from "../analysis/consensus";
+import { EXAMPLE_REQUEST } from "./example";
 import { formatCopy } from "./export";
 import { initialReviewState, reviewReducer } from "./store";
+
+const inspection = inspectRequest(EXAMPLE_REQUEST);
+const start = EXAMPLE_REQUEST.indexOf("website");
+const candidates = groundExtractions(inspection, [
+  {
+    spanId: "S1",
+    slot: "deliverables",
+    label: "confirmed",
+    valueStart: start,
+    valueEnd: start + "website".length,
+  },
+]);
+const example = assembleReview(
+  inspection,
+  candidates,
+  new Map([[candidates[0].id, "yes"]]),
+);
 
 const exampleState = reviewReducer(
   reviewReducer(initialReviewState, {
     type: "set-draft",
     text: EXAMPLE_REQUEST,
   }),
-  { type: "receive-review", review: EXAMPLE_REVIEW },
+  { type: "receive-review", review: example },
 );
 
 describe("copy draft", () => {

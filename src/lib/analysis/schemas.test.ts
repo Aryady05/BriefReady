@@ -12,7 +12,7 @@ const extraction = {
   label: "confirmed",
   valueStart: 0,
   valueEnd: 8,
-  reason: "Explicit page count",
+  reason: "explicit requirement",
 };
 
 const item = {

@@ -5,7 +5,7 @@ export const slotSchema = z.enum(SLOTS);
 export const spanIdSchema = z.string().regex(/^S[1-9]\d*$/u);
 
 const startOffset = z.number().int().nonnegative();
-const endOffset = z.number().int().positive();
+const endOffset = z.number().int().min(1);
 const extractorLabel = z.enum(["confirmed", "unclear"]);
 const checkerSupport = z.enum(["yes", "no", "partial"]);
 
@@ -17,7 +17,11 @@ export const extractionSchema = z
     label: extractorLabel,
     valueStart: startOffset,
     valueEnd: endOffset,
-    reason: z.string().min(1),
+    reason: z.enum([
+      "explicit requirement",
+      "ambiguous wording",
+      "conditional statement",
+    ]),
   })
   .strict();
 
