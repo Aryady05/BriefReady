@@ -1,0 +1,224 @@
+import type { Item } from "@/lib/analysis/schemas";
+import { SLOT_LABELS, type Slot } from "@/lib/analysis/slots";
+import { CHECKLIST_PROVENANCE, EDITED_PROVENANCE } from "@/lib/review/export";
+import {
+  selectBrief,
+  selectChecklist,
+  selectQuestions,
+  TO_BE_CONFIRMED,
+} from "@/lib/review/store";
+
+const labels = {
+  confirmed: { text: "Confirmed", icon: "✓" },
+  unclear: { text: "Unclear", icon: "?" },
+  missing: { text: "Missing", icon: "−" },
+} satisfies Record<Item["label"], { text: string; icon: string }>;
+
+export function ReviewPanel({
+  items,
+  onQuote,
+}: {
+  items: readonly Item[];
+  onQuote: (item: Item) => void;
+}) {
+  const ordered = Object.keys(labels) as Item["label"][];
+  return (
+    <>
+      <div className="review-summary" role="group" aria-label="Review status">
+        {ordered.map((status) => (
+          <span key={status} className={`status status-${status}`}>
+            <span aria-hidden="true">{labels[status].icon}</span>
+            {items.filter(({ label }) => label === status).length}{" "}
+            {labels[status].text}
+          </span>
+        ))}
+      </div>
+      <ul className="review-list">
+        {ordered.flatMap((status) =>
+          items
+            .filter(({ label }) => label === status)
+            .map((item) => (
+              <li className="review-item" key={item.id}>
+                <h3>{SLOT_LABELS[item.slot]}</h3>
+                <span className={`status status-${item.label}`}>
+                  <span aria-hidden="true">{labels[item.label].icon}</span>
+                  {labels[item.label].text}
+                </span>
+                {item.quote !== null && (
+                  <div className="review-evidence">
+                    <button
+                      type="button"
+                      className="quote-button"
+                      onClick={() => onQuote(item)}
+                    >
+                      {item.quote}
+                    </button>
+                    <p>{item.reason}</p>
+                  </div>
+                )}
+              </li>
+            )),
+        )}
+      </ul>
+    </>
+  );
+}
+
+type FieldRows =
+  ReturnType<typeof selectBrief> | ReturnType<typeof selectChecklist>;
+
+interface FieldsPanelProps {
+  rows: FieldRows;
+  checklist: boolean;
+  onEdit: (slot: Slot, text: string) => void;
+  onUndo: (slot: Slot) => void;
+  onSource: (ids: string[]) => void;
+}
+
+export function FieldsPanel({
+  rows,
+  checklist,
+  onEdit,
+  onUndo,
+  onSource,
+}: FieldsPanelProps) {
+  if (!rows.length) return <p className="empty-list">{TO_BE_CONFIRMED}</p>;
+
+  return (
+    <ul className="field-list">
+      {rows.map(({ slot, field, differsFromClient }) => {
+        const id = `${checklist ? "checklist" : "brief"}-${slot}`;
+        const hasSource = field.itemIds.length > 0;
+        return (
+          <li className="field-row" key={slot}>
+            {checklist && <span className="check-square" aria-hidden="true" />}
+            <div className="field-content">
+              <div className="field-top">
+                <label htmlFor={id}>{SLOT_LABELS[slot]}</label>
+                {hasSource && (
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => onSource(field.itemIds)}
+                  >
+                    {field.itemIds.length > 1 ? "Show quotes" : "Show quote"}
+                  </button>
+                )}
+              </div>
+              <textarea
+                id={id}
+                className={field.origin === "tbc" ? "unresolved" : undefined}
+                rows={Math.min(4, field.text.split("\n").length)}
+                value={field.text}
+                onFocus={() => {
+                  if (hasSource) onSource(field.itemIds);
+                }}
+                onClick={() => {
+                  if (hasSource) onSource(field.itemIds);
+                }}
+                onChange={(event) => onEdit(slot, event.target.value)}
+              />
+              {field.origin === "user-edited" && (
+                <div className="field-notes">
+                  <span>
+                    {checklist ? CHECKLIST_PROVENANCE : EDITED_PROVENANCE}
+                  </span>
+                  {differsFromClient && (
+                    <span className="difference">
+                      Differs from client wording
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => onUndo(slot)}
+                    aria-label={`Undo ${SLOT_LABELS[slot].toLowerCase()} edit`}
+                  >
+                    Undo
+                  </button>
+                </div>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+type Questions = ReturnType<typeof selectQuestions>;
+
+interface QuestionsPanelProps {
+  questions: Questions;
+  onEdit: (id: string, text: string) => void;
+  onUndo: (id: string) => void;
+  onUndoAnswer: (slot: Slot) => void;
+}
+
+export function QuestionsPanel({
+  questions,
+  onEdit,
+  onUndo,
+  onUndoAnswer,
+}: QuestionsPanelProps) {
+  function questionList(rows: Questions["open"], answered: boolean) {
+    return (
+      <ol className="question-list">
+        {rows.map((question, index) => (
+          <li key={question.id} className="question-row">
+            <span className="question-number" aria-hidden="true">
+              {index + 1}.
+            </span>
+            <div className="field-content">
+              <label className="sr-only" htmlFor={`question-${question.id}`}>
+                {SLOT_LABELS[question.slot]} question
+              </label>
+              <textarea
+                id={`question-${question.id}`}
+                rows={2}
+                value={question.text}
+                onChange={(event) => onEdit(question.id, event.target.value)}
+              />
+              <div className="question-actions">
+                {question.edited && (
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => onUndo(question.id)}
+                  >
+                    Undo question edit
+                  </button>
+                )}
+                {answered && (
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => onUndoAnswer(question.slot)}
+                  >
+                    Undo answer
+                  </button>
+                )}
+              </div>
+            </div>
+          </li>
+        ))}
+      </ol>
+    );
+  }
+
+  return (
+    <>
+      {questions.open.length ? (
+        questionList(questions.open, false)
+      ) : (
+        <p className="empty-list">No open questions.</p>
+      )}
+      {questions.answered.length > 0 && (
+        <details className="answered-questions">
+          <summary>Answered by you ({questions.answered.length})</summary>
+          {questionList(questions.answered, true)}
+        </details>
+      )}
+    </>
+  );
+}

@@ -1,0 +1,212 @@
+import { describe, expect, it } from "vitest";
+import {
+  initialReviewState,
+  reviewReducer,
+  selectBrief,
+  selectChecklist,
+  selectQuestions,
+  selectReviewDiff,
+  type Review,
+  type ReviewState,
+} from "./store";
+
+function exampleReview(raw = "Build 15 pages"): Review {
+  return {
+    raw,
+    items: [
+      {
+        id: "I1",
+        slot: "pages_screens",
+        label: "confirmed",
+        spanId: "S1",
+        start: 6,
+        end: raw.length,
+        quote: raw.slice(6),
+        value: raw.slice(6),
+        reason: "Explicit page count",
+        verdicts: { extractor: "confirmed", checker: "yes", rules: "concrete" },
+      },
+    ],
+    questions: [
+      {
+        id: "deadline",
+        slot: "deadline",
+        text: "When does this need to be ready?",
+      },
+      {
+        id: "features",
+        slot: "features",
+        text: "Which features should be included?",
+      },
+    ],
+  };
+}
+
+function analysedState(): ReviewState {
+  const review = exampleReview();
+  const state = reviewReducer(initialReviewState, {
+    type: "set-draft",
+    text: review.raw,
+  });
+  return reviewReducer(state, { type: "receive-review", review });
+}
+
+describe("review reducer and selectors", () => {
+  it("keeps source IDs on an edited confirmed field", () => {
+    const state = reviewReducer(analysedState(), {
+      type: "edit-field",
+      slot: "pages_screens",
+      text: "12 pages",
+    });
+    expect(
+      selectBrief(state).find(({ slot }) => slot === "pages_screens"),
+    ).toEqual({
+      slot: "pages_screens",
+      field: { text: "12 pages", origin: "user-edited", itemIds: ["I1"] },
+      differsFromClient: true,
+    });
+  });
+
+  it("undoes a field edit and restores the related question", () => {
+    const original = analysedState();
+    const edited = reviewReducer(original, {
+      type: "edit-field",
+      slot: "deadline",
+      text: "21 July",
+    });
+    expect(selectQuestions(edited).answered.map(({ id }) => id)).toEqual([
+      "deadline",
+    ]);
+    expect(
+      reviewReducer(edited, { type: "undo-field", slot: "deadline" }),
+    ).toEqual(original);
+    expect(selectQuestions(original).open.map(({ id }) => id)).toEqual([
+      "deadline",
+      "features",
+    ]);
+  });
+
+  it("edits and undoes a question without changing the review", () => {
+    const original = analysedState();
+    const edited = reviewReducer(original, {
+      type: "edit-question",
+      id: "deadline",
+      text: "What is the launch date?",
+    });
+    expect(selectQuestions(edited).open[0]).toMatchObject({
+      text: "What is the launch date?",
+      edited: true,
+    });
+    expect(
+      reviewReducer(edited, { type: "undo-question", id: "deadline" }),
+    ).toEqual(original);
+  });
+
+  it("resets the pasted request, review, pending review, and edits", () => {
+    const edited = reviewReducer(analysedState(), {
+      type: "edit-field",
+      slot: "deadline",
+      text: "21 July",
+    });
+    const next = reviewReducer(edited, {
+      type: "receive-review",
+      review: exampleReview(),
+    });
+    expect(reviewReducer(next, { type: "reset" })).toEqual(initialReviewState);
+  });
+
+  it("holds a rerun for review and preserves edits after either decision", () => {
+    const original = analysedState();
+    const edited = reviewReducer(original, {
+      type: "edit-field",
+      slot: "pages_screens",
+      text: "12 pages",
+    });
+    const replacement = exampleReview("Build 5 pages");
+    const newDraft = reviewReducer(edited, {
+      type: "set-draft",
+      text: replacement.raw,
+    });
+    const pending = reviewReducer(newDraft, {
+      type: "receive-review",
+      review: replacement,
+    });
+    expect(pending.review).toBe(original.review);
+    expect(selectReviewDiff(pending)).toEqual([
+      { slot: "pages_screens", before: "15 pages", after: "5 pages" },
+    ]);
+    expect(reviewReducer(pending, { type: "reject-review" })).toEqual(newDraft);
+
+    const accepted = reviewReducer(pending, { type: "accept-review" });
+    expect(accepted.review).toBe(replacement);
+    expect(accepted.pendingReview).toBeNull();
+    expect(selectChecklist(accepted)[0].field.text).toBe("12 pages");
+    const undone = reviewReducer(accepted, {
+      type: "undo-field",
+      slot: "pages_screens",
+    });
+    expect(selectChecklist(undone)[0].field.text).toBe("5 pages");
+  });
+
+  it("ignores a result for a replaced draft", () => {
+    const state = reviewReducer(analysedState(), {
+      type: "set-draft",
+      text: "New request",
+    });
+    expect(
+      reviewReducer(state, { type: "receive-review", review: exampleReview() }),
+    ).toBe(state);
+  });
+
+  it("keeps the brief, checklist, and questions in agreement after adding an answer", () => {
+    const state = reviewReducer(analysedState(), {
+      type: "edit-field",
+      slot: "deadline",
+      text: "21 July",
+    });
+    expect({
+      brief: selectBrief(state).find(({ slot }) => slot === "deadline"),
+      checklist: selectChecklist(state).find(({ slot }) => slot === "deadline"),
+      questions: selectQuestions(state),
+    }).toMatchInlineSnapshot(`
+      {
+        "brief": {
+          "differsFromClient": false,
+          "field": {
+            "itemIds": [],
+            "origin": "user-edited",
+            "text": "21 July",
+          },
+          "slot": "deadline",
+        },
+        "checklist": {
+          "differsFromClient": false,
+          "field": {
+            "itemIds": [],
+            "origin": "user-edited",
+            "text": "21 July",
+          },
+          "slot": "deadline",
+        },
+        "questions": {
+          "answered": [
+            {
+              "edited": false,
+              "id": "deadline",
+              "slot": "deadline",
+              "text": "When does this need to be ready?",
+            },
+          ],
+          "open": [
+            {
+              "edited": false,
+              "id": "features",
+              "slot": "features",
+              "text": "Which features should be included?",
+            },
+          ],
+        },
+      }
+    `);
+  });
+});
