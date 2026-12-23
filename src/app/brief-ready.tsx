@@ -10,7 +10,7 @@ import {
 import { analyzeRequest, type BatchStatus } from "@/lib/analysis/client";
 import type { Item } from "@/lib/analysis/schemas";
 import { SLOT_LABELS } from "@/lib/analysis/slots";
-import { EXAMPLE_REQUEST } from "@/lib/review/example";
+import { EXAMPLE_REQUEST, SHOPIFY_EXAMPLE_REQUEST } from "@/lib/review/example";
 import { PROVIDER_NOTICE } from "@/lib/llm-notice";
 import {
   formatCopy,
@@ -49,6 +49,9 @@ export default function BriefReady() {
   const [state, dispatch] = useReducer(reviewReducer, initialReviewState);
   const [tab, setTab] = useState<Tab>("review");
   const [editingRequest, setEditingRequest] = useState(true);
+  const [exampleChoice, setExampleChoice] = useState<"vague" | "shopify">(
+    "vague",
+  );
   const [activeIds, setActiveIds] = useState<string[]>([]);
   const [format, setFormat] = useState<CopyFormat>("text");
   const [theme, setTheme] = useState<"light" | "dark">();
@@ -136,7 +139,11 @@ export default function BriefReady() {
   }
 
   function tryExample() {
-    dispatch({ type: "set-draft", text: EXAMPLE_REQUEST });
+    dispatch({
+      type: "set-draft",
+      text:
+        exampleChoice === "shopify" ? SHOPIFY_EXAMPLE_REQUEST : EXAMPLE_REQUEST,
+    });
     setEditingRequest(true);
     setError("");
     focus("request");
@@ -148,6 +155,7 @@ export default function BriefReady() {
     setProgress(null);
     dispatch({ type: "reset" });
     chooseTab("review");
+    setExampleChoice("vague");
     setEditingRequest(true);
     setActiveIds([]);
     setError("");
@@ -236,14 +244,34 @@ export default function BriefReady() {
           >
             <div className="panel-heading">
               <h2 id="input-heading">Original request</h2>
-              <button
-                type="button"
-                className="text-button"
-                onClick={tryExample}
-                disabled={progress !== null}
-              >
-                Try example
-              </button>
+              <div className="example-controls">
+                <label className="sr-only" htmlFor="request-example">
+                  Example request
+                </label>
+                <select
+                  id="request-example"
+                  value={exampleChoice}
+                  onChange={(event) =>
+                    setExampleChoice(
+                      event.currentTarget.value === "shopify"
+                        ? "shopify"
+                        : "vague",
+                    )
+                  }
+                  disabled={progress !== null}
+                >
+                  <option value="vague">Vague website</option>
+                  <option value="shopify">Shopify skincare store</option>
+                </select>
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={tryExample}
+                  disabled={progress !== null}
+                >
+                  Try example
+                </button>
+              </div>
             </div>
             <div className="input-body">
               {showingOriginal ? (

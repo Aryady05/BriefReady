@@ -9,10 +9,28 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import Home from "./page";
+import { EXAMPLE_REQUEST, SHOPIFY_EXAMPLE_REQUEST } from "@/lib/review/example";
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+it("loads either built-in example without invoking analysis", () => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  render(<Home />);
+  const choice = screen.getByRole("combobox", { name: "Example request" });
+  const input = screen.getByRole("textbox", { name: "Client request" });
+  const loadExample = screen.getByRole("button", { name: "Try example" });
+  fireEvent.change(choice, { target: { value: "shopify" } });
+  expect(input).toHaveValue("");
+  fireEvent.click(loadExample);
+  expect(input).toHaveValue(SHOPIFY_EXAMPLE_REQUEST);
+  fireEvent.change(choice, { target: { value: "vague" } });
+  fireEvent.click(loadExample);
+  expect(input).toHaveValue(EXAMPLE_REQUEST);
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 async function openExample() {
