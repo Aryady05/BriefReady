@@ -454,6 +454,12 @@ export default function BriefReady() {
                           <BatchProgress batches={batches} />
                         </div>
                       ) : null}
+                      {review.details?.incompleteExtraction && (
+                        <p className="analysis-notice">
+                          Incomplete AI analysis. Review the original request
+                          for details the AI missed.
+                        </p>
+                      )}
                       {review.details?.checkerMode === "off" && (
                         <p className="analysis-note review-note">
                           Checker is off. Confirmation uses the extractor and

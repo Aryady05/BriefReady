@@ -37,6 +37,7 @@ export interface AnalysisDetails {
   redactions: readonly Redaction[];
   shortRequest: boolean;
   checkerMode: CheckerMode;
+  incompleteExtraction?: true;
   limitReached?: boolean;
   limitMessage?: string;
 }
@@ -150,7 +151,11 @@ export async function analyzeRequest(
               failedStage: "checker",
             }
           : { ...batches[index], status: "analysed" };
-        return { items: restoreOffsets(group, items), checkerMode };
+        return {
+          items: restoreOffsets(group, items),
+          checkerMode,
+          returnedCount: items.length,
+        };
       } catch (error) {
         batches[index] = {
           ...batches[index],
@@ -179,7 +184,63 @@ export async function analyzeRequest(
     ).map((item) => ({ ...item, supported: "unavailable" as const }));
   });
 
-  const candidates = groundExtractions(inspection, extractions);
+  const grounded = groundExtractions(inspection, extractions);
+  const completedIds = new Set(
+    outcomes.flatMap((outcome, index) =>
+      outcome.status === "fulfilled" ? groups[index].map(({ id }) => id) : [],
+    ),
+  );
+  // A successful response can omit evidence. Reuse local patterns for review
+  // only, after excluding any evidence that overlaps a redaction.
+  const recovered = groundExtractions(
+    inspection,
+    patternFallback(
+      inspection,
+      inspection.spans.filter(({ id }) => completedIds.has(id)),
+    ),
+  ).filter(
+    (item) =>
+      !redactions.some(
+        ({ start, end }) => item.start < end && start < item.end,
+      ) &&
+      !grounded.some(
+        (candidate) =>
+          candidate.slot === item.slot &&
+          candidate.spanId === item.spanId &&
+          candidate.start < item.end &&
+          item.start < candidate.end,
+      ),
+  );
+  const recoveredCandidates = recovered.map((item) => ({
+    ...item,
+    id: `local-${item.id}`,
+  }));
+  const recoveredItemIds = new Set(recoveredCandidates.map(({ id }) => id));
+  const candidates = [...grounded, ...recoveredCandidates];
+  const returnedCount = outcomes.reduce(
+    (count, outcome) =>
+      count +
+      (outcome.status === "fulfilled" ? outcome.value.returnedCount : 0),
+    0,
+  );
+  const offsetDrops = outcomes.reduce(
+    (count, outcome) =>
+      count +
+      (outcome.status === "fulfilled"
+        ? outcome.value.returnedCount - outcome.value.items.length
+        : 0),
+    0,
+  );
+  const incompleteExtraction = recovered.length > 0 || offsetDrops > 0;
+  if (incompleteExtraction)
+    console.info(
+      JSON.stringify({
+        event: "analysis_coverage",
+        returned: returnedCount,
+        invalidOrRedactedOffsets: offsetDrops,
+        recoveredPatterns: recovered.length,
+      }),
+    );
   const byKey = new Map(
     extractions.map((item) => [extractionKey(item), item.supported]),
   );
@@ -199,6 +260,7 @@ export async function analyzeRequest(
     redactions,
     shortRequest: wordCount <= 4,
     checkerMode,
+    ...(incompleteExtraction ? { incompleteExtraction: true } : {}),
     ...(limitFailure?.status === "rejected"
       ? {
           limitReached: true,
@@ -206,8 +268,23 @@ export async function analyzeRequest(
         }
       : {}),
   };
+  const review = assembleReview(
+    inspection,
+    candidates,
+    checkerVerdicts,
+    checkerMode,
+  );
   return {
-    ...assembleReview(inspection, candidates, checkerVerdicts, checkerMode),
+    ...review,
+    items: review.items.map((item) =>
+      recoveredItemIds.has(item.id) && item.reason === "checker unavailable"
+        ? {
+            ...item,
+            reason:
+              "The AI did not return this evidence. A local pattern found it for review.",
+          }
+        : item,
+    ),
     details,
   };
 }

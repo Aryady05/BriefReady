@@ -67,6 +67,50 @@ describe("local contact redaction", () => {
 });
 
 describe("analysis transport", () => {
+  it.each(["empty", "partial"] as const)(
+    "keeps omitted bakery evidence Unclear after a successful %s extraction",
+    async (mode) => {
+      const raw =
+        "Build a modern 5-page WordPress website for a bakery. Launch by March 15.";
+      const review = await analyzeRequest(raw, {
+        signal: new AbortController().signal,
+        onProgress: () => {},
+        sendBatch: async ([span]) => {
+          const start = span.text.indexOf("5-page");
+          return {
+            checkerMode: "required",
+            items:
+              mode === "empty"
+                ? []
+                : [
+                    {
+                      spanId: span.id,
+                      slot: "pages_screens",
+                      label: "confirmed",
+                      valueStart: start,
+                      valueEnd: start + 6,
+                      reason: "explicit requirement",
+                      supported: "yes",
+                    },
+                  ],
+          };
+        },
+      });
+      expect(review.details.incompleteExtraction).toBe(true);
+      for (const [quote, label] of [
+        ["5-page", mode === "empty" ? "unclear" : "confirmed"],
+        ["WordPress", "unclear"],
+        ["March 15", "unclear"],
+      ]) {
+        const item = review.items.find(
+          (candidate) => candidate.quote === quote,
+        );
+        expect(item?.label).toBe(label);
+        expect(raw.slice(item?.start ?? 0, item?.end ?? 0)).toBe(quote);
+      }
+    },
+  );
+
   it("sends only redacted span IDs and text and grounds the model response in raw wording", async () => {
     const sendBatch = vi.fn(
       async ([span]: readonly ModelSpan[]): Promise<BatchResponse> => {

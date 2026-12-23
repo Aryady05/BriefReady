@@ -16,6 +16,7 @@ interface StructuredCall {
   instructions: string;
   input: string;
   schema: ZodTypeAny;
+  maxCompletionTokens?: number;
   signal?: AbortSignal;
 }
 
@@ -23,7 +24,12 @@ const responseSchema = z.object({
   model: z.string().min(1),
   usage: z.object({ total_tokens: z.number().int().nonnegative() }).optional(),
   choices: z
-    .array(z.object({ message: z.object({ content: z.string() }) }))
+    .array(
+      z.object({
+        finish_reason: z.string().nullable().optional(),
+        message: z.object({ content: z.string().nullable() }),
+      }),
+    )
     .min(1),
 });
 
@@ -44,7 +50,8 @@ export async function callStructuredModel(
   const fallback = checker ? extractorModel : checkerModel;
   const schema = zodToJsonSchema(call.schema, { $refStrategy: "none" });
   delete schema.$schema;
-  const maxCompletionTokens = checker ? 1536 : 2048;
+  const maxCompletionTokens =
+    call.maxCompletionTokens ?? (checker ? 1536 : 2048);
   // A UTF-8 byte count is a conservative estimate, not an exact tokenizer.
   // Include the schema and framing; reserve output before starting any fetch.
   const estimatedTokens =
@@ -68,6 +75,7 @@ export async function callStructuredModel(
     let status = 0;
     let failure: LlmError | undefined;
     let usedTokens: number | undefined;
+    let finishReason: "stop" | "length" | "other" | undefined;
     try {
       const settle = reserveTokens(model, estimatedTokens);
       context.stats.requests++;
@@ -88,7 +96,7 @@ export async function callStructuredModel(
                 { role: "user", content: call.input },
               ],
               stream: false,
-              temperature: 1,
+              temperature: 0.1,
               reasoning_effort: "low",
               include_reasoning: false,
               max_completion_tokens: maxCompletionTokens,
@@ -128,9 +136,14 @@ export async function callStructuredModel(
           settle(usedTokens);
           if (envelope.model !== model)
             throw new Error("Unexpected response model");
-          const result = call.schema.parse(
-            JSON.parse(envelope.choices[0].message.content),
-          );
+          const choice = envelope.choices[0];
+          finishReason =
+            choice.finish_reason === "length" || choice.finish_reason === "stop"
+              ? choice.finish_reason
+              : "other";
+          if (finishReason === "length" || choice.message.content === null)
+            throw new Error("Incomplete response");
+          const result = call.schema.parse(JSON.parse(choice.message.content));
           context.stats.answeredModels.push(model);
           context.stats.fallbackUsed ||= attempt > 1;
           return result;
@@ -184,6 +197,8 @@ export async function callStructuredModel(
           model,
           fallback: attempt > 1,
           tokens: usedTokens ?? null,
+          finishReason,
+          failure: failure?.kind,
         }),
       );
     }

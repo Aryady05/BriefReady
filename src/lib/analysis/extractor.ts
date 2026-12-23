@@ -14,7 +14,7 @@ const instructions = [
   "Select the narrowest phrase per item. Keep essential negations. Separate concrete values from vague modifiers. Keep contradictory statements as separate items.",
   "Use a supplied span ID and a slot below. Label specific requirements confirmed and ambiguous requirements unclear.",
   "Offsets are zero-based UTF-16 positions in the decoded span text. Start is inclusive and end is exclusive, as in String.slice.",
-  "Skip contact placeholders. Call submit_extractions once with no prose or quotes. Return an empty items array if needed.",
+  "Read every span. Skip contact placeholders and return one JSON object with an items array, without prose or quotes. Use an empty array only if none of the spans state any concrete or ambiguous project requirements.",
   ...SLOTS.map((slot) => `${slot}: ${SLOT_LABELS[slot]}`),
 ].join("\n");
 
@@ -33,8 +33,15 @@ export async function extractRequirements(
     instructions,
     input: wrapClientData(spans),
     schema,
+    maxCompletionTokens:
+      spans.length > 6 ||
+      spans.reduce((size, span) => size + span.text.length, 0) > 400
+        ? 3072
+        : 2048,
     signal,
   });
 
-  return validateExtractions(result, spans);
+  return validateExtractions(result, spans, (counts) => {
+    console.info(JSON.stringify({ event: "extraction_counts", ...counts }));
+  });
 }

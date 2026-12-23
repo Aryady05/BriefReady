@@ -62,7 +62,7 @@ describe("Groq adapter", () => {
     const body = JSON.parse(options.body);
     expect(body).toMatchObject({
       model: primary,
-      temperature: 1,
+      temperature: 0.1,
       stream: false,
       reasoning_effort: "low",
       include_reasoning: false,

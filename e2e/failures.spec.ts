@@ -73,10 +73,20 @@ for (const scenario of [
       await expect(
         page.getByText("checker unavailable", { exact: true }),
       ).toBeVisible();
-    if (scenario === "unknown span" || scenario === "invalid offsets")
+    if (scenario === "unknown span" || scenario === "invalid offsets") {
       await expect(
         page.getByRole("button", { name: "15 pages", exact: true }),
-      ).toHaveCount(0);
+      ).toHaveCount(1);
+      await expect(
+        page.getByText("Incomplete AI analysis.", { exact: false }),
+      ).toBeVisible();
+      await expect(
+        page.getByText(
+          "The AI did not return this evidence. A local pattern found it for review.",
+          { exact: true },
+        ),
+      ).toBeVisible();
+    }
     await page.getByRole("tab", { name: "Brief" }).click();
     await expect(
       page.getByRole("textbox", { name: "Pages and screens" }),

@@ -13,6 +13,11 @@ export function responseError(
       ? (record as Record<string, unknown>)
       : {};
   const description = JSON.stringify(error);
+  const schemaFailure =
+    status === 400 &&
+    /json_validate_failed|structured output|failed to generate (?:valid )?json/iu.test(
+      `${typeof error.code === "string" ? error.code : ""} ${typeof error.message === "string" ? error.message : ""}`,
+    );
   const quota =
     status === 402 ||
     (status === 429 &&
@@ -32,7 +37,7 @@ export function responseError(
     headers.get("X-Should-Retry") !== "false" &&
     [429, 502, 503, 504].includes(status);
   return new LlmError(
-    quota ? "quota" : "http",
+    quota ? "quota" : schemaFailure ? "schema" : "http",
     quota ? "AI limit reached." : "Groq request failed.",
     status,
     retryAfterMs,

@@ -48,19 +48,39 @@ export function wrapClientData(data: unknown): string {
 export function validateExtractions(
   output: unknown,
   spans: readonly ModelSpan[],
+  onDiagnostics?: (counts: {
+    returned: number;
+    accepted: number;
+    invalidShape: number;
+    invalidOffsets: number;
+  }) => void,
 ) {
   const envelope = modelEnvelope.parse(output);
   const spanLengths = new Map(spans.map(({ id, text }) => [id, text.length]));
 
-  return envelope.items.flatMap((row) => {
+  let invalidShape = 0;
+  let invalidOffsets = 0;
+  const accepted = envelope.items.flatMap((row) => {
     const parsed = extractionSchema.safeParse(row);
-    if (!parsed.success) return [];
+    if (!parsed.success) {
+      invalidShape++;
+      return [];
+    }
     const { spanId, valueStart, valueEnd } = parsed.data;
     const length = spanLengths.get(spanId);
-    return length !== undefined && valueStart < valueEnd && valueEnd <= length
-      ? [parsed.data]
-      : [];
+    if (length === undefined || valueStart >= valueEnd || valueEnd > length) {
+      invalidOffsets++;
+      return [];
+    }
+    return [parsed.data];
   });
+  onDiagnostics?.({
+    returned: envelope.items.length,
+    accepted: accepted.length,
+    invalidShape,
+    invalidOffsets,
+  });
+  return accepted;
 }
 
 export function validateChecks(output: unknown, itemIds: readonly string[]) {
