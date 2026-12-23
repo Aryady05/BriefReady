@@ -9,7 +9,7 @@ BriefReady turns one informal client request into an editable project brief, del
 Use Node.js 24.15 or newer and npm.
 
 1. Run `npm ci`.
-2. For a new checkout, copy `.env.example` to `.env.local`. Set `GEMINI_API_KEY` and `LLM_MODEL`. This project uses `gemini-3.8-flash`. An existing root `.env` also works.
+2. For a new checkout, copy `.env.example` to `.env.local`. Configure `GROQ_API_KEY`, `LLM_MODEL`, `LLM_MODEL_CHECKER`, and `LLM_FALLBACK_MODELS`. An existing root `.env` also works. Local overrides take precedence.
 3. Run `npm run dev` and open [localhost:3000](http://localhost:3000).
 4. Optionally set `ANALYZE_CHECKER=off` to skip the second model call. The checker defaults to `on` when the variable is unset or blank.
 
@@ -19,41 +19,74 @@ The server startup check requires the key and model variables. Keep both local e
 
 1. The browser normalizes smart quotes, nonbreaking spaces, and hard wraps. It segments the request into numbered clauses and keeps a map to the original UTF-16 offsets. Displayed quotes come from slices of the original text.
 2. The browser masks detected email addresses and phone numbers in the model spans. The original wording and the list of redactions remain in the browser session. A request over 600 words runs in groups of 15 spans with per-batch status.
-3. `POST /api/analyze` accepts the redacted spans. Gemini returns structured extraction items through a forced function call at temperature 0. A different prompt checks each value against its span and slot. Each call has a 10-second deadline. Zod validates model output and the browser rejects invalid or redacted value ranges.
+3. `POST /api/analyze` accepts the redacted spans. Groq returns JSON constrained by a strict schema. A different prompt checks all extracted items together against their spans and slots. Each attempt has a 10-second timeout, and extraction, checking, retries, and backoff share a 25-second deadline for each API batch. Zod validates every response, and the browser rejects invalid or redacted value ranges.
 4. The browser confirms a value only when the extractor, the enabled checker, and the local rules agree. With the checker off, extractor agreement and a concrete local pattern are required. Conflicting values in a slot are downgraded together. The browser computes Missing labels and ranks the follow-up questions from templates.
 5. One reducer keeps the brief, checklist, and questions in sync. User edits retain provenance and survive re-analysis. The app has no accounts, database, request history, or saved drafts.
 
 ## Verification
 
-| Check | Command | Result |
-| --- | --- | --- |
-| Lint | `npm run lint` | Passed |
-| TypeScript | `npm run typecheck` | Passed |
-| Unit and route tests | `npm test` | 180 passed |
-| Adversarial requests | `npm test -- src/lib/analysis/adversarial.test.ts` | 30 of 30 passed (100%) |
-| Production build | `npm run build` | Passed |
-| Chromium verification | `npm run test:e2e` | 25 passed in development and production |
+| Check                 | Command                                            | Result                                  |
+| --------------------- | -------------------------------------------------- | --------------------------------------- |
+| Lint                  | `npm run lint`                                     | Passed                                  |
+| TypeScript            | `npm run typecheck`                                | Passed                                  |
+| Unit and route tests  | `npm test`                                         | 216 passed                              |
+| Adversarial requests  | `npm test -- src/lib/analysis/adversarial.test.ts` | 30 of 30 passed (100%)                  |
+| Production build      | `npm run build`                                    | Passed                                  |
+| Chromium verification | `npm run test:e2e`                                 | 25 passed in development and production |
 
-Coverage is 89.54% statements, 81.78% branches, 88.05% functions, and 91% lines. The adapter is included in coverage, including a real ten-second abort test with a fake SDK transport. Axe reported zero violations for empty, results, malformed-response fallback, and limited-mode states in both themes.
+The table records the latest Groq migration regression checks. Adapter tests use mocked fetch, including timeout, quota, deadline, fallback, schema, and throttle cases. Existing consensus, reducer, snapshot, and quote tests remain unchanged during the migration.
 
-Run the opt-in live extraction check in PowerShell with `$env:LIVE_LLM = '1'; npm run test:live`. It sends only the built-in fake request. The observed live test failed with Google HTTP 503. This failure is separate from the deterministic test results.
+### Provider verification
 
-Install the smoke test browser with `npx playwright install --with-deps chromium`. The adversarial tests and browser smoke use deterministic provider fixtures. They exercise prompt-injection handling, conflicts, offsets, redaction, timeouts, and review behavior without calling Google. The Chromium test also checks keyboard tabs, quote focus, clipboard output, text and control contrast in both themes, and layout at 320px.
+The OpenRouter migration passed 206 mocked tests but failed all five live analyses with checker HTTP 402. The user subsequently confirmed zero account balance and chose Groq. Those failures were not passing live checks.
 
-The production browser check loaded the public site and verified the example’s exact vague wording and Missing deadline. The live Analyze request returned HTTP 503 and displayed limited mode. A successful extraction and checker run against the configured Google model remains unverified.
+Groq regression checks passed: lint, TypeScript, all 216 tests, and production build with no build warnings. Coverage: 90.82% statements, 80.55% branches, 90.24% functions, and 92.14% lines. All 25 Chromium tests passed in both development and production. Axe reported zero violations in empty, results, error, and limited states in both themes. Worker color-setting warnings are harmless.
+
+All five fake-example live runs passed JSON validation, expected labels, zero Confirmed items, and every raw quote check. Latencies were 1,779, 746, 1,570, 494, and 1,468 ms. Call counts were 2, 1, 2, 1, and 2: an empty extraction skips the checker. The first complete analysis used 1,363 total tokens (821 extractor, 542 checker). The bakery example completed in 3,181 ms with two calls; pages, technology, and deadline were Confirmed, design and responsibility evidence were Unclear, and content ownership remained Missing. Those labels are observations, not manual corrections.
+
+A production-browser flow with a real Groq response passed Review, Brief, Checklist, Questions, provenance, edit and undo, both clipboard formats, quote highlighting, the verdict panel, and reset, using two model calls.
+
+Live adversarial verification found a contradiction defect: a model value range ended inside the second page-count phrase, so one count was Unclear before the original Confirmed-only conflict check. With explicit user approval, a narrow local conflict guard now uses the existing asserted page/screen count patterns to demote opposing evidence. Omitted opposing counts appear only as raw-cited Unclear review items. It never promotes or repairs model output. Five added regression cases cover the recorded failure, omitted and duplicate evidence, and optional/injected counts.
+
+Replaying the saved Groq failure now produces two Unclear items with linked conflict reasons, without another model call. A fresh live contradiction analysis also passed in 1,922 ms with two model calls and exact raw quotes. All 30 adversarial scenarios were exercised using the configured pair and the intentional outage fixtures, with 22-second pacing per model batch. The initial seven inputs consumed 13 model calls; the remaining 23 scenarios consumed 38. The fresh contradiction retest added two calls. Both injection inputs produced zero Confirmed items. Every displayed quote matched its raw slice. After the local fix, review of the 14 Confirmed values found zero false confirmations (0/14 in this small, nonrepresentative sample). This incorporates replay of the recorded contradiction failure and its fresh retest; it is not a 100% extraction-accuracy claim. Several valid concrete details remained Unclear or were omitted. Fixture cases that force checker verdicts are assessed separately by unit tests; their forced labels are not a live-model oracle.
+
+The 1,000-word scenario produced three batches: the first hit a local token-budget 429 before any model call, the middle batch had the fixture's deliberate extractor outage, and the final batch completed. Both failed batches remained visibly `not analysed`; no value became Confirmed. The separate extractor-outage fixture deliberately made zero model calls. Therefore the long input was not fully model-analyzed, and not every scenario was a successful provider response. No provider rate-limit error was observed in the captured calls. Free-tier quotas and conservative byte-based reservations can limit large inputs even when a tokenizer would estimate fewer tokens.
+
+All 25 browser tests passed again against the production build after the conflict fix. A separate production UI regression reproduced the original model offsets and verified two Unclear items, linked conflict reasons, and `To be confirmed` in the brief without another model call. An initial diagnostic used a text selector that omitted the label icon; correcting the selector preserved the assertion. The missing-key startup test emitted `Missing required server environment variable GROQ_API_KEY.` without revealing a value. Normal production startup still returned HTTP 200.
+
+A secret scan found zero current or previous provider key matches in tracked/untracked source and 515 generated files. No public environment variable contained a key. Production dependency audit reported zero vulnerabilities. Runtime code reads only the Groq key. The unchanged browser-test configuration still contains an obsolete fake Gemini fixture variable.
+
+Run the opt-in live extraction check in PowerShell with `$env:LIVE_LLM = '1'; npm run test:live`. It sends only the built-in fake request and uses the configured server adapter. Successful local rules tests do not establish live model accuracy.
+
+Install the smoke test browser with `npx playwright install --with-deps chromium`. The adversarial tests and browser smoke use deterministic provider fixtures. They exercise prompt-injection handling, conflicts, offsets, redaction, timeouts, and review behavior without calling an inference provider. The Chromium test also checks keyboard tabs, quote focus, clipboard output, text and control contrast in both themes, and layout at 320px. Use `E2E_BASE_URL` to attach browser checks to an already running server with its server environment configured.
+
+The earlier public deployment used Gemini and returned HTTP 503 for live analysis. Local migration does not update the public deployment. Production needs the Groq server configuration and a new deployment.
+
+## Groq behavior
+
+- Role models and the fallback list come exclusively from `LLM_MODEL`, `LLM_MODEL_CHECKER`, and `LLM_FALLBACK_MODELS`. The list must contain exactly the two distinct role models. Each role falls back only to the other model.
+- One successful batch uses one extractor request and one batched checker request when extracted items exist and checking is enabled. The checker depends on extraction, so these requests are sequential. Long input uses 15-span batches. Logs and response headers report HTTP calls, answered models, and fallback use per batch.
+- Retry only transient burst 429, 502, 503, 504, and timeouts, with at most two retries. Backoff is approximately 500ms and 1500ms with jitter. `Retry-After` is respected within the overall deadline. Schema failures and HTTP 400, 401, 402, 403, or recognized daily/credit quota exhaustion are not retried. Model fallback is selected explicitly on a retry, avoiding automatic router fallback on non-retryable errors.
+- Requests use Groq strict `json_schema` output. OpenRouter-only provider preferences and response-healing plugins are omitted. Zod still validates every response. Enable Global ZDR in Groq Data Controls before sending client text; this is an account setting, not a request parameter.
+- Temperature is 1 for both models. `reasoning_effort: "low"` reduces reasoning work; `include_reasoning: false` omits it from responses but does not eliminate reasoning token usage. Output, including reasoning, is capped at 2,048 tokens for extraction and 1,536 for checking. Truncation or invalid output fails safely without automatic schema retries. Prompts remain unchanged. See [Groq reasoning controls](https://console.groq.com/docs/reasoning).
+- Exhausted provider quota produces a typed error and the existing banner displays `AI limit reached. Showing pattern-rules result.` Checker failures retain Unclear labels. No provider text, quotes, or keys are logged. Successful calls log numeric total-token usage.
+- The route limits identified IPs to five requests per minute and thirty per UTC day by default. Configure `ANALYZE_RATE_LIMIT_MINUTE` and `ANALYZE_RATE_LIMIT_DAY` to adjust those limits. Hosting must supply trustworthy forwarding headers. Requests without an identifiable IP cannot be limited by IP. This process-memory limiter is weak on serverless: separate instances and restarts have separate counters.
+
+- Per-model rolling budgets reserve tokens before each attempt, including concurrent requests. Defaults are 7,000 tokens/minute, 180,000 tokens/UTC day, 8 requests/minute, and 90 requests/UTC day. These leave headroom below the account limits shown during setup. Configure `LLM_TOKENS_PER_MINUTE`, `LLM_TOKENS_PER_DAY`, `LLM_REQUESTS_PER_MINUTE`, and `LLM_REQUESTS_PER_DAY` to lower or adjust them.
+- Reservations conservatively use the UTF-8 byte length of prompt, data, and schema plus framing and the output cap. This is not an exact tokenizer and can reject a request Groq would accept. Measured total usage replaces a reservation after a valid envelope; unmeasured failures retain the reservation. An oversized request or exhausted local budget sends no further model call and uses the existing limited-mode banner. No request text is cached or stored. Memory budgets do not cover other apps using the account or other serverless instances; provider limits remain authoritative.
 
 ## Deploy
 
-Import the GitHub repository into Vercel as a Next.js project. Configure `GEMINI_API_KEY` as a sensitive production variable, set `LLM_MODEL` to `gemini-3.8-flash`, and optionally set `ANALYZE_CHECKER`. Deploy the `main` branch.
+Import the GitHub repository into Vercel as a Next.js project. Configure `GROQ_API_KEY` as a sensitive production variable and configure the three model variables listed above. Optionally configure `ANALYZE_CHECKER`, the throttle variables, and the four token/request budget variables. Enable Global ZDR in the Groq organization. OpenRouter guardrails do not carry over. Deploy the `main` branch.
 
 ## Known limitations
 
-- The extractor and checker use the same Gemini model. Their judgments can agree and still misread a quote. The local rules are an additional gate, and the verdict panel exposes all three signals for review.
+- The two role models can agree and still misread a quote. During fallback, both roles may use the same model. The local rules are an additional gate, and the verdict panel exposes all three signals for review. Provider outages and endpoint differences can still force limited mode.
 - The local rules favor concrete English patterns. Relative dates, ambiguous numeric dates, unusual phrasing, and requirements split across clauses can stay Unclear. Different confirmed values in a slot are treated as conflicting even when a client may intend both.
-- Redaction covers recognizable email addresses and phone numbers. Other personal information can reach Google in redacted request text. Provider handling is described in [Google’s Gemini API terms](https://ai.google.dev/gemini-api/terms).
+- Redaction covers recognizable email addresses and phone numbers. Names and other personal information can reach Groq. Global ZDR must be configured in Groq Data Controls; application redaction does not remove all personal information.
 
 ## Roadmap
 
 Expand the rule patterns and adversarial fixtures with representative project requests. Recheck cases where the model and rules disagree, and extend keyboard and screen-reader testing across browsers.
 
-See [DISCLOSURES.md](DISCLOSURES.md) for dependency licenses, Google’s role, and AI-assisted work.
+See [DISCLOSURES.md](DISCLOSURES.md) for dependency licenses, Groq's role, and AI-assisted work.
