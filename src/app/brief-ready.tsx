@@ -11,6 +11,7 @@ import { analyzeRequest, type BatchStatus } from "@/lib/analysis/client";
 import type { Item } from "@/lib/analysis/schemas";
 import { SLOT_LABELS } from "@/lib/analysis/slots";
 import { EXAMPLE_REQUEST } from "@/lib/review/example";
+import { PROVIDER_NOTICE } from "@/lib/llm-notice";
 import {
   formatCopy,
   type CopyFormat,
@@ -330,7 +331,7 @@ export default function BriefReady() {
               {!showingOriginal && (
                 <p className="analysis-note">
                   Email addresses and phone numbers are redacted before sending
-                  text to Google Gemini.
+                  text to {PROVIDER_NOTICE}.
                 </p>
               )}
             </div>
@@ -444,9 +445,11 @@ export default function BriefReady() {
                       {failed ? (
                         <div className="analysis-notice">
                           <p>
-                            {limited
-                              ? "Limited mode: pattern rules only"
-                              : "Some batches could not be analysed"}
+                            {review.details?.limitReached
+                              ? review.details.limitMessage
+                              : limited
+                                ? "Limited mode: pattern rules only"
+                                : "Some batches could not be analysed"}
                           </p>
                           <BatchProgress batches={batches} />
                         </div>
@@ -548,8 +551,8 @@ export default function BriefReady() {
           <h2>About this analysis</h2>
           <p>
             The original request stays in this browser session. BriefReady sends
-            text to Google Gemini for extraction and, when enabled, checking,
-            after redacting email addresses and phone numbers.
+            text to {PROVIDER_NOTICE} for extraction and, when enabled,
+            checking, after redacting email addresses and phone numbers.
           </p>
         </footer>
       </main>

@@ -20,6 +20,7 @@ import {
   type RedactedSpan,
   type Redaction,
 } from "./redact";
+import { AI_LIMIT_NOTICE } from "../llm-notice";
 
 const LONG_REQUEST_WORDS = 600;
 const SPANS_PER_BATCH = 15;
@@ -36,7 +37,11 @@ export interface AnalysisDetails {
   redactions: readonly Redaction[];
   shortRequest: boolean;
   checkerMode: CheckerMode;
+  limitReached?: boolean;
+  limitMessage?: string;
 }
+
+class AnalysisLimitError extends Error {}
 
 type RequestBatch = (
   spans: readonly ModelSpan[],
@@ -54,7 +59,24 @@ async function requestBatch(spans: readonly ModelSpan[], signal: AbortSignal) {
       AbortSignal.timeout(2 * MODEL_TIMEOUT_MS + 5_000),
     ]),
   });
-  if (!result.ok) throw new Error("The extraction batch failed.");
+  if (!result.ok) {
+    if (result.status === 402 || result.status === 429) {
+      const body: unknown = await result.json().catch(() => null);
+      const message =
+        body && typeof body === "object" && "error" in body ? body.error : null;
+      if (
+        typeof message === "string" &&
+        [
+          AI_LIMIT_NOTICE,
+          "Daily request limit reached. Please try again tomorrow.",
+          "Too many requests. Please wait a minute and try again.",
+        ].includes(message)
+      ) {
+        throw new AnalysisLimitError(message);
+      }
+    }
+    throw new Error("The extraction batch failed.");
+  }
   const data: unknown = await result.json();
   return batchResponseSchema.parse(data);
 }
@@ -167,11 +189,22 @@ export async function analyzeRequest(
         [item.id, byKey.get(extractionKey(item)) ?? "unavailable"] as const,
     ),
   );
+  const limitFailure = outcomes.find(
+    (outcome) =>
+      outcome.status === "rejected" &&
+      outcome.reason instanceof AnalysisLimitError,
+  );
   const details: AnalysisDetails = {
     batches,
     redactions,
     shortRequest: wordCount <= 4,
     checkerMode,
+    ...(limitFailure?.status === "rejected"
+      ? {
+          limitReached: true,
+          limitMessage: limitFailure.reason.message as string,
+        }
+      : {}),
   };
   return {
     ...assembleReview(inspection, candidates, checkerVerdicts, checkerMode),
