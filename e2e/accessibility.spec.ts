@@ -77,6 +77,39 @@ for (const theme of ["light", "dark"] as const) {
           fullPage: true,
         });
       }
+      const controls = page.locator(
+        '.app button:not(:disabled), .app textarea, .app select:not(:disabled), .app summary, .app [tabindex="0"]',
+      );
+      const expected = await controls.evaluateAll((elements) =>
+        elements
+          .filter((element) => {
+            const html = element as HTMLElement;
+            return html.tabIndex >= 0 && html.getClientRects().length > 0;
+          })
+          .map((element) => [...elements].indexOf(element)),
+      );
+      const visited = new Set<number>();
+      for (
+        let step = 0;
+        step < expected.length * 3 + 20 && visited.size < expected.length;
+        step++
+      ) {
+        await page.keyboard.press("Tab");
+        const index = await controls.evaluateAll((elements) =>
+          elements.findIndex((element) => element === document.activeElement),
+        );
+        if (expected.includes(index)) {
+          visited.add(index);
+          const focused = controls.nth(index);
+          const outline = await focused.evaluate(
+            (element) => getComputedStyle(element).outlineStyle,
+          );
+          expect(outline).not.toBe("none");
+        }
+      }
+      expect([...visited].sort((a, b) => a - b)).toEqual(
+        [...expected].sort((a, b) => a - b),
+      );
     });
   }
 }
