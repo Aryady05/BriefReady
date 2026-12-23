@@ -2,7 +2,13 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "playwright/test";
 
 for (const theme of ["light", "dark"] as const) {
-  for (const state of ["empty", "results", "error", "limited"] as const) {
+  for (const state of [
+    "empty",
+    "results",
+    "error",
+    "incomplete",
+    "limited",
+  ] as const) {
     test(`axe ${state} ${theme}`, async ({ page }, testInfo) => {
       await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
       await page.route("**/api/analyze", async (route) => {
@@ -17,19 +23,58 @@ for (const theme of ["light", "dark"] as const) {
             status: 503,
             json: { error: "Injected provider outage" },
           });
-        return route.fulfill({ json: { checkerMode: "required", items: [] } });
+        return route.fulfill({
+          json: {
+            checkerMode: "required",
+            items:
+              state === "results"
+                ? [
+                    {
+                      spanId: "S1",
+                      slot: "pages_screens",
+                      label: "confirmed",
+                      valueStart: 6,
+                      valueEnd: 14,
+                      reason: "explicit requirement",
+                      supported: "yes",
+                    },
+                  ]
+                : [],
+          },
+        });
       });
       await page.goto("/");
       if (state !== "empty") {
-        await page.getByRole("button", { name: "Try example" }).click();
+        await page
+          .getByRole("textbox", { name: "Client request" })
+          .fill("Build 15 pages");
         await page.getByRole("button", { name: "Analyze request" }).click();
-        await expect(
-          page.getByRole("button", { name: "Edit request" }),
-        ).toBeVisible();
-        if (state === "error" || state === "limited")
+        if (state === "error") {
+          await expect(
+            page
+              .getByRole("region", { name: "Original request" })
+              .getByRole("alert"),
+          ).toHaveText("The request could not be analyzed. Please try again.");
+          await expect(
+            page.getByRole("button", { name: "Analyze request" }),
+          ).toBeEnabled();
+        } else {
+          await expect(
+            page.getByRole("button", { name: "Edit request" }),
+          ).toBeVisible();
+        }
+        if (state === "limited")
           await expect(
             page.getByText("Limited mode: pattern rules only"),
           ).toBeVisible();
+        if (state === "incomplete")
+          await expect(page.getByText(/Incomplete AI analysis/u)).toBeVisible();
+        if (state === "results")
+          await expect(
+            page
+              .getByRole("group", { name: "Review status" })
+              .locator(".status-confirmed"),
+          ).toHaveText(/1 Confirmed/u);
       }
       const audit = await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])

@@ -23,6 +23,7 @@ import {
   selectBrief,
   selectChecklist,
   selectQuestions,
+  selectQuestionDiff,
   selectReviewDiff,
 } from "@/lib/review/store";
 import { OriginalRequest } from "./original-request";
@@ -57,9 +58,13 @@ export default function BriefReady() {
   const requestRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => requestRef.current?.abort(), []);
+  useEffect(() => {
+    if (state.pendingReview) document.getElementById("diff-heading")?.focus();
+  }, [state.pendingReview]);
 
   const { review } = state;
   const reviewDiff = selectReviewDiff(state);
+  const questionDiff = selectQuestionDiff(state);
   const showingOriginal = review && !editingRequest;
   const batches = review?.details?.batches ?? [];
   const failed = batches.some(({ status }) => status === "not analysed");
@@ -116,7 +121,7 @@ export default function BriefReady() {
       if (requestRef.current !== controller) return;
       dispatch({ type: "receive-review", review: next });
       chooseTab("review");
-      focus("tab-review");
+      if (!review) focus("tab-review");
       setActiveIds([]);
       setEditingRequest(false);
     } catch {
@@ -368,7 +373,9 @@ export default function BriefReady() {
 
             {state.pendingReview && (
               <div className="diff-panel" aria-labelledby="diff-heading">
-                <h2 id="diff-heading">Review re-analysis</h2>
+                <h2 id="diff-heading" tabIndex={-1}>
+                  Review re-analysis
+                </h2>
                 <p>Your edits will stay with either choice.</p>
                 {state.pendingReview.details?.batches.some(
                   ({ status }) => status === "not analysed",
@@ -390,18 +397,43 @@ export default function BriefReady() {
                 ) : (
                   <p>The extracted brief and unclear quotes are the same.</p>
                 )}
+                {questionDiff.length > 0 && (
+                  <>
+                    <h3>Question changes</h3>
+                    <ul>
+                      {questionDiff.map(({ id, before, after, retained }) => (
+                        <li key={id}>
+                          {before && <span>Previous: {before}</span>}
+                          {after && <span>New: {after}</span>}
+                          {retained && (
+                            <span>
+                              Your edited question will appear in Saved question
+                              edits.
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
                 <div className="input-actions">
                   <button
                     type="button"
                     className="button primary"
-                    onClick={() => dispatch({ type: "accept-review" })}
+                    onClick={() => {
+                      dispatch({ type: "accept-review" });
+                      focus(`tab-${tab}`);
+                    }}
                   >
                     Accept review
                   </button>
                   <button
                     type="button"
                     className="button secondary"
-                    onClick={() => dispatch({ type: "reject-review" })}
+                    onClick={() => {
+                      dispatch({ type: "reject-review" });
+                      focus(`tab-${tab}`);
+                    }}
                   >
                     Keep previous review
                   </button>

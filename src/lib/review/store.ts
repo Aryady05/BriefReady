@@ -20,6 +20,7 @@ export interface ReviewState {
   pendingReview: Review | null;
   fieldEdits: Partial<Record<Slot, string>>;
   questionEdits: Readonly<Record<string, string>>;
+  retainedQuestions: readonly ClientQuestion[];
 }
 
 type ReviewAction =
@@ -39,6 +40,7 @@ export const initialReviewState: ReviewState = {
   pendingReview: null,
   fieldEdits: {},
   questionEdits: {},
+  retainedQuestions: [],
 };
 
 function baseField(review: Review | null, slot: Slot): BriefField {
@@ -65,10 +67,7 @@ export function reviewReducer(
       return { ...state, draft: action.text, pendingReview: null };
     case "receive-review":
       if (action.review.raw !== state.draft) return state;
-      if (
-        Object.keys(state.fieldEdits).length ||
-        Object.keys(state.questionEdits).length
-      ) {
+      if (state.review) {
         return { ...state, pendingReview: action.review };
       }
       return { ...state, review: action.review, pendingReview: null };
@@ -84,24 +83,47 @@ export function reviewReducer(
       return { ...state, fieldEdits };
     }
     case "edit-question": {
-      const source = state.review?.questions.find(({ id }) => id === action.id);
+      const active = state.review?.questions.find(({ id }) => id === action.id);
+      const source =
+        active ?? state.retainedQuestions.find(({ id }) => id === action.id);
       if (!source) return state;
       const questionEdits = {
         ...state.questionEdits,
         [action.id]: action.text,
       };
-      if (action.text === source.text) delete questionEdits[action.id];
+      if (active && action.text === active.text)
+        delete questionEdits[action.id];
       return { ...state, questionEdits };
     }
     case "undo-question": {
       const questionEdits = { ...state.questionEdits };
       delete questionEdits[action.id];
-      return { ...state, questionEdits };
+      return {
+        ...state,
+        questionEdits,
+        retainedQuestions: state.retainedQuestions.filter(
+          ({ id }) => id !== action.id,
+        ),
+      };
     }
-    case "accept-review":
-      return state.pendingReview
-        ? { ...state, review: state.pendingReview, pendingReview: null }
-        : state;
+    case "accept-review": {
+      if (!state.pendingReview) return state;
+      const activeIds = new Set(
+        state.pendingReview.questions.map(({ id }) => id),
+      );
+      const retainedQuestions = [
+        ...state.retainedQuestions,
+        ...(state.review?.questions ?? []),
+      ].filter(
+        ({ id }) => !activeIds.has(id) && state.questionEdits[id] !== undefined,
+      );
+      return {
+        ...state,
+        review: state.pendingReview,
+        pendingReview: null,
+        retainedQuestions,
+      };
+    }
     case "reject-review":
       return { ...state, pendingReview: null };
     case "reset":
@@ -147,7 +169,35 @@ export function selectQuestions(state: ReviewState) {
       Boolean(state.fieldEdits[question.slot]?.trim());
     (hasAnswer ? answered : open).push(row);
   }
-  return { open, answered };
+  const retained = state.retainedQuestions.map((question) => ({
+    ...question,
+    text: state.questionEdits[question.id] ?? question.text,
+    edited: true,
+  }));
+  return { open, answered, retained };
+}
+
+export function selectQuestionDiff(state: ReviewState) {
+  const previous = state.review?.questions ?? [];
+  const next = state.pendingReview?.questions ?? previous;
+  const beforeById = new Map(
+    previous.map((question) => [question.id, question]),
+  );
+  const afterById = new Map(next.map((question) => [question.id, question]));
+  const ids = new Set([...beforeById.keys(), ...afterById.keys()]);
+  return [...ids].flatMap((id) => {
+    const before = beforeById.get(id)?.text;
+    const after = afterById.get(id)?.text;
+    if (before === after) return [];
+    return [
+      {
+        id,
+        before,
+        after,
+        retained: after === undefined && state.questionEdits[id] !== undefined,
+      },
+    ];
+  });
 }
 
 export function selectReviewDiff(state: ReviewState) {

@@ -29,10 +29,10 @@ The server startup check requires the key and model variables. Keep both local e
 | --------------------- | -------------------------------------------------- | --------------------------------------- |
 | Lint                  | `npm run lint`                                     | Passed                                  |
 | TypeScript            | `npm run typecheck`                                | Passed                                  |
-| Unit and route tests  | `npm test`                                         | 226 passed                              |
+| Unit and route tests  | `npm test`                                         | 228 passed                              |
 | Adversarial requests  | `npm test -- src/lib/analysis/adversarial.test.ts` | 30 of 30 passed (100%)                  |
 | Production build      | `npm run build`                                    | Passed                                  |
-| Chromium verification | `npm run test:e2e`                                 | 25 passed in development and production |
+| Chromium verification | `npm run test:e2e`                                 | 28 passed in development and production |
 
 The table records the current regression suite. Adapter tests use mocked fetch, including timeout, quota, deadline, fallback, schema, and throttle cases. The suite verifies that the built-in example has zero Confirmed items even when both models approve the generic website term. It also checks detailed bakery evidence, sequential batching, quota waits, and continued review after a failed batch.
 
@@ -54,9 +54,11 @@ The 1,000-word scenario produced three batches: the first hit a local token-budg
 
 All 25 browser tests passed again against the production build after the conflict fix. A separate production UI regression reproduced the original model offsets and verified two Unclear items, linked conflict reasons, and `To be confirmed` in the brief without another model call. An initial diagnostic used a text selector that omitted the label icon; correcting the selector preserved the assertion. The missing-key startup test emitted `Missing required server environment variable GROQ_API_KEY.` without revealing a value. Normal production startup still returned HTTP 200.
 
-A secret scan found zero current or previous provider key matches in tracked/untracked source and 515 generated files. No public environment variable contained a key. Production dependency audit reported zero vulnerabilities. Runtime code reads only the Groq key. The unchanged browser-test configuration still contains an obsolete fake Gemini fixture variable.
+A secret scan found zero current or previous provider key matches in tracked/untracked source and 515 generated files. No public environment variable contained a key. Production dependency audit reported zero vulnerabilities. Runtime code reads only the Groq key. Playwright starts its own server with fixture credentials and intercepts model requests.
 
-Run the opt-in live extraction check in PowerShell with `$env:LIVE_LLM = '1'; npm run test:live`. It sends only the built-in fake request and uses the configured server adapter. Successful local rules tests do not establish live model accuracy.
+Run the opt-in live pipeline checks in PowerShell with `$env:LIVE_LLM = '1'; npm run test:live`. The suite checks the built-in example and a synthetic concrete request through the analysis route, including one real checker call for the concrete request. Set `LIVE_BASE_URL` to use a deployed instance. The browser fixture suite checks empty, results, error, incomplete, and limited states in both themes.
+
+Each re-analysis stages its changes for review, including when the user has made no edits. If an accepted review drops a question the user edited, the edit stays in Saved question edits. These saved edits are separate from the questions copied for the client. If the question returns in a later review, its edit returns with it.
 
 The subsequent QA run used synthetic text with the revised batching and rules. The built-in example produced zero Confirmed items in Chromium. The detailed bakery request completed all three batches with exact quotes. The deadline, named pages, form, Instagram feed, and map appeared as Confirmed. The page count, WordPress, checkout exclusion, and content handoff stayed Unclear. The example date was never confirmed. A separate 1,000-word run completed all five batches in 123 seconds, using six Groq calls and three local quota waits. Every quote matched its raw slice. The run used the free-tier limits and did not inject provider failures.
 

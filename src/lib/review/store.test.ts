@@ -5,6 +5,7 @@ import {
   selectBrief,
   selectChecklist,
   selectQuestions,
+  selectQuestionDiff,
   selectReviewDiff,
   type Review,
   type ReviewState,
@@ -207,6 +208,78 @@ describe("review reducer and selectors", () => {
     ).toBe(state);
   });
 
+  it("requires a decision on a rerun even when the user made no edits", () => {
+    const original = analysedState();
+    const next = exampleReview("Build 5 pages");
+    const changed = reviewReducer(original, {
+      type: "set-draft",
+      text: next.raw,
+    });
+    const pending = reviewReducer(changed, {
+      type: "receive-review",
+      review: next,
+    });
+    expect(pending.review).toBe(original.review);
+    expect(pending.pendingReview).toBe(next);
+    expect(reviewReducer(pending, { type: "reject-review" }).review).toBe(
+      original.review,
+    );
+    expect(reviewReducer(pending, { type: "accept-review" }).review).toBe(next);
+  });
+
+  it("keeps a removed question edit separate, allows editing and restores it if the question returns", () => {
+    const edited = reviewReducer(analysedState(), {
+      type: "edit-question",
+      id: "deadline",
+      text: "What is the launch date?",
+    });
+    const replacement = { ...exampleReview(), questions: [] };
+    const pending = reviewReducer(edited, {
+      type: "receive-review",
+      review: replacement,
+    });
+    expect(selectQuestionDiff(pending)).toContainEqual({
+      id: "deadline",
+      before: "When does this need to be ready?",
+      after: undefined,
+      retained: true,
+    });
+    const accepted = reviewReducer(pending, { type: "accept-review" });
+    expect(selectQuestions(accepted).open).toEqual([]);
+    expect(selectQuestions(accepted).retained).toEqual([
+      {
+        id: "deadline",
+        slot: "deadline",
+        text: "What is the launch date?",
+        edited: true,
+      },
+    ]);
+    const updated = reviewReducer(accepted, {
+      type: "edit-question",
+      id: "deadline",
+      text: "What time is the launch?",
+    });
+    expect(selectQuestions(updated).retained[0].text).toBe(
+      "What time is the launch?",
+    );
+    const returned = reviewReducer(
+      reviewReducer(updated, {
+        type: "receive-review",
+        review: exampleReview(),
+      }),
+      { type: "accept-review" },
+    );
+    expect(selectQuestions(returned).retained).toEqual([]);
+    expect(selectQuestions(returned).open[0].text).toBe(
+      "What time is the launch?",
+    );
+    expect(
+      selectQuestions(
+        reviewReducer(updated, { type: "undo-question", id: "deadline" }),
+      ).retained,
+    ).toEqual([]);
+  });
+
   it("keeps the brief, checklist, and questions in agreement after adding an answer", () => {
     const state = reviewReducer(analysedState(), {
       type: "edit-field",
@@ -254,6 +327,7 @@ describe("review reducer and selectors", () => {
               "text": "Which features should be included?",
             },
           ],
+          "retained": [],
         },
       }
     `);

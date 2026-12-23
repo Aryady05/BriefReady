@@ -55,6 +55,23 @@ for (const scenario of [
       .getByRole("textbox", { name: "Client request" })
       .fill("Build 15 pages");
     await page.getByRole("button", { name: "Analyze request" }).click();
+    if (scenario === "malformed" || scenario === "invalid schema") {
+      await expect(
+        page
+          .getByRole("region", { name: "Original request" })
+          .getByRole("alert"),
+      ).toHaveText("The request could not be analyzed. Please try again.");
+      await expect(
+        page.getByRole("textbox", { name: "Client request" }),
+      ).toHaveValue("Build 15 pages");
+      await expect(
+        page.getByRole("button", { name: "Analyze request" }),
+      ).toBeEnabled();
+      await expect(
+        page.getByText("Limited mode: pattern rules only"),
+      ).toHaveCount(0);
+      return;
+    }
     await expect(
       page.getByRole("button", { name: "Edit request" }),
     ).toBeVisible();
@@ -63,9 +80,7 @@ for (const scenario of [
         .getByRole("group", { name: "Review status" })
         .locator(".status-confirmed"),
     ).toHaveText("✓0 Confirmed");
-    if (
-      ["timeout", "malformed", "invalid schema", "offline"].includes(scenario)
-    )
+    if (scenario === "timeout" || scenario === "offline")
       await expect(
         page.getByText("Limited mode: pattern rules only"),
       ).toBeVisible();

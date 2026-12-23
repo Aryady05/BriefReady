@@ -1,82 +1,101 @@
-// @vitest-environment node
-import { performance } from "node:perf_hooks";
+﻿// @vitest-environment node
 import { expect, it } from "vitest";
-import { extractRequirements } from "../../src/lib/analysis/extractor";
+import { POST } from "../../src/app/api/analyze/route";
+import { analyzeRequest } from "../../src/lib/analysis/client";
 import {
-  assembleReview,
-  groundExtractions,
-  inspectRequest,
-} from "../../src/lib/analysis/consensus";
+  batchResponseSchema,
+  type BatchResponse,
+} from "../../src/lib/analysis/protocol";
 import { itemSchema } from "../../src/lib/analysis/schemas";
+import { EXAMPLE_REQUEST } from "../../src/lib/review/example";
 
-it("verifies one live extraction using only the fake example", async () => {
-  if (process.env.LIVE_LLM !== "1")
-    throw new Error("Set LIVE_LLM=1 to authorize the live provider test.");
-  const raw = "Build a modern website quickly";
-  const inspection = inspectRequest(raw);
-  const [first, ...rest] = inspection.spans.map(({ id, text }) => ({
-    id,
-    text,
-  }));
+const live = it.skipIf(process.env.LIVE_LLM !== "1");
+
+async function analyzeLive(raw: string) {
+  const signal = AbortSignal.timeout(25_000);
   const started = performance.now();
-  let extracted;
-  try {
-    extracted = await extractRequirements(
-      [first, ...rest],
-      AbortSignal.timeout(10_000),
-    );
-  } catch (error) {
-    const category =
-      error instanceof Error
-        ? error.message.startsWith(
-            "Missing required server environment variable",
-          )
-          ? "missing server configuration"
-          : error.message.includes("AbortSignal")
-            ? "abort signal configuration"
-            : error.message.includes("constructor")
-              ? "SDK initialization"
-              : error.constructor.name
-        : "unknown failure";
-    const status =
-      typeof error === "object" && error !== null && "status" in error
-        ? Number(error.status)
-        : undefined;
-    throw new Error(
-      `Live extraction failed after ${Math.round(performance.now() - started)} ms. HTTP status ${Number.isFinite(status) ? status : "unreported"}. Category ${category}.`,
-    );
-  }
-  const elapsed = performance.now() - started;
-  expect(elapsed).toBeLessThan(10_000);
-  const review = assembleReview(
-    inspection,
-    groundExtractions(inspection, extracted),
-    new Map(),
-    "off",
-  );
-  for (const quote of ["modern", "quickly"]) {
-    expect(review.items).toContainEqual(
-      expect.objectContaining({ quote, label: "unclear" }),
-    );
-  }
-  for (const slot of [
-    "pages_screens",
-    "features",
-    "content_owner",
-    "deadline",
-    "definition_of_done",
-  ]) {
-    expect(review.items).toContainEqual(
-      expect.objectContaining({ slot, label: "missing" }),
-    );
-  }
-  expect(review.items.some(({ label }) => label === "confirmed")).toBe(false);
+  let calls = 0;
+  const batches: BatchResponse[] = [];
+  const statuses: number[] = [];
+  const review = await analyzeRequest(raw, {
+    signal,
+    onProgress: () => {},
+    sendBatch: async (spans, batchSignal) => {
+      const base = process.env.LIVE_BASE_URL;
+      const request = new Request(
+        new URL("/api/analyze", base ?? "http://localhost"),
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ spans }),
+          signal: batchSignal,
+        },
+      );
+      const response = await (base ? fetch(request) : POST(request));
+      statuses.push(response.status);
+      expect(response.status, "live analysis HTTP status").toBe(200);
+      calls += Number(response.headers.get("X-Analysis-Calls") ?? 0);
+      const result = batchResponseSchema.parse(await response.json());
+      expect(result.checkerMode).toBe("required");
+      batches.push(result);
+      return result;
+    },
+  });
+  expect(review.details.batches).toHaveLength(1);
+  expect(statuses).toEqual([200]);
+  expect(
+    review.details.batches.every(({ status }) => status === "analysed"),
+  ).toBe(true);
   for (const item of review.items) {
     itemSchema.parse(item);
     if (item.start !== null && item.end !== null)
       expect(item.quote).toBe(raw.slice(item.start, item.end));
   }
-  console.log(
-    `Live extraction accepted the configured model and returned ${extracted.length} valid items in ${Math.round(elapsed)} ms. Checker was not called.`,
+  console.info(
+    JSON.stringify({
+      event: "live_verification",
+      calls,
+      elapsedMs: Math.round(performance.now() - started),
+    }),
   );
-}, 15_000);
+  return { review, batch: batches[0], calls };
+}
+
+live(
+  "verifies the vague example through the real analysis route",
+  async () => {
+    const { review, calls } = await analyzeLive(EXAMPLE_REQUEST);
+    expect(calls).toBeGreaterThanOrEqual(1);
+    for (const quote of ["modern", "quickly"])
+      expect(review.items).toContainEqual(
+        expect.objectContaining({ quote, label: "unclear" }),
+      );
+    for (const slot of [
+      "pages_screens",
+      "features",
+      "content_owner",
+      "deadline",
+      "definition_of_done",
+    ])
+      expect(review.items).toContainEqual(
+        expect.objectContaining({ slot, label: "missing" }),
+      );
+    expect(review.items.some(({ label }) => label === "confirmed")).toBe(false);
+  },
+  30_000,
+);
+
+live(
+  "exercises the extractor and the live batched checker on explicit fake requirements",
+  async () => {
+    const { review, batch, calls } = await analyzeLive(
+      "Build 15 pages. Use WordPress.",
+    );
+    expect(calls).toBe(2);
+    expect(batch?.items.some(({ supported }) => supported === "yes")).toBe(
+      true,
+    );
+    expect(review.items.some(({ label }) => label === "confirmed")).toBe(true);
+  },
+  30_000,
+);

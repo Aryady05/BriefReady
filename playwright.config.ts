@@ -13,8 +13,11 @@ export default defineConfig({
         command: `npm run ${production ? "start" : "dev"} -- --hostname 127.0.0.1 --port 4179`,
         url: baseURL,
         env: {
-          GEMINI_API_KEY: "playwright-fixture",
-          LLM_MODEL: "playwright-fixture",
+          GROQ_API_KEY: "playwright-fixture",
+          LLM_MODEL: "openai/gpt-oss-120b",
+          LLM_MODEL_CHECKER: "openai/gpt-oss-20b",
+          LLM_FALLBACK_MODELS: "openai/gpt-oss-20b,openai/gpt-oss-120b",
+          ANALYZE_CHECKER: "on",
         },
       },
 });

@@ -46,6 +46,7 @@ export interface AnalysisDetails {
 }
 
 class AnalysisLimitError extends Error {}
+class InvalidAnalysisResponse extends Error {}
 
 type RequestBatch = (
   spans: readonly ModelSpan[],
@@ -112,8 +113,12 @@ async function requestBatch(
     }
     throw new Error("The extraction batch failed.");
   }
-  const data: unknown = await result.json();
-  return batchResponseSchema.parse(data);
+  try {
+    return batchResponseSchema.parse(await result.json());
+  } catch {
+    signal.throwIfAborted();
+    throw new InvalidAnalysisResponse();
+  }
 }
 
 function groupSpans(
@@ -231,6 +236,15 @@ export async function analyzeRequest(
     }
   }
   signal.throwIfAborted();
+  if (
+    outcomes.length &&
+    outcomes.every(
+      (outcome) =>
+        outcome.status === "rejected" &&
+        outcome.reason instanceof InvalidAnalysisResponse,
+    )
+  )
+    throw new InvalidAnalysisResponse();
 
   const modes = outcomes.flatMap((outcome) =>
     outcome.status === "fulfilled" ? [outcome.value.checkerMode] : [],

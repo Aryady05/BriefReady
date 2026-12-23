@@ -236,7 +236,11 @@ export function QuestionsPanel({
   onUndo,
   onUndoAnswer,
 }: QuestionsPanelProps) {
-  function questionList(rows: Questions["open"], answered: boolean) {
+  function questionList(
+    rows: Questions["open"],
+    answered: boolean,
+    retained = false,
+  ) {
     return (
       <ol className="question-list">
         {rows.map((question, index) => (
@@ -262,7 +266,7 @@ export function QuestionsPanel({
                     className="text-button"
                     onClick={() => onUndo(question.id)}
                   >
-                    Undo question edit
+                    {retained ? "Discard saved edit" : "Undo question edit"}
                   </button>
                 )}
                 {answered && (
@@ -294,6 +298,16 @@ export function QuestionsPanel({
           <summary>Answered by you ({questions.answered.length})</summary>
           {questionList(questions.answered, true)}
         </details>
+      )}
+      {questions.retained.length > 0 && (
+        <section aria-labelledby="retained-questions">
+          <h3 id="retained-questions">Saved question edits</h3>
+          <p className="analysis-note">
+            Saved edits from the previous review are kept here separately from
+            the client questions.
+          </p>
+          {questionList(questions.retained, false, true)}
+        </section>
       )}
     </>
   );

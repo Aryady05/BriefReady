@@ -239,6 +239,73 @@ test("double submits and reset do not publish stale results", async ({
   await expect(page.locator(".source-text")).toHaveText("A fresh message");
 });
 
+test("rerun approval protects the previous review and keeps removed question edits", async ({
+  page,
+}) => {
+  await page.route("**/api/analyze", async (route) => {
+    const { spans } = route.request().postDataJSON() as {
+      spans: { id: string; text: string }[];
+    };
+    await route.fulfill({
+      json: {
+        checkerMode: "required",
+        items: spans.flatMap(({ id, text }) => {
+          const quote = text.startsWith("Launch") ? "21 June 2027" : "15 pages";
+          const valueStart = text.indexOf(quote);
+          return valueStart < 0
+            ? []
+            : [
+                {
+                  spanId: id,
+                  slot: quote === "15 pages" ? "pages_screens" : "deadline",
+                  valueStart,
+                  valueEnd: valueStart + quote.length,
+                  label: "confirmed",
+                  supported: "yes",
+                  reason: "explicit requirement",
+                },
+              ];
+        }),
+      },
+    });
+  });
+  await page.goto("/");
+  await analyze(page, "Build 15 pages.");
+  await page.getByRole("button", { name: "Edit request" }).click();
+  const revised = "Build 15 pages. Launch by 21 June 2027.";
+  await analyze(page, revised);
+  const diff = page.getByRole("heading", { name: "Review re-analysis" });
+  await expect(diff).toBeFocused();
+  await page.getByRole("tab", { name: "Brief" }).click();
+  await expect(page.getByRole("textbox", { name: "Deadline" })).toHaveValue(
+    "To be confirmed",
+  );
+  await page.getByRole("button", { name: "Keep previous review" }).click();
+  await expect(diff).toHaveCount(0);
+
+  await page.getByRole("tab", { name: "Questions" }).click();
+  await page
+    .getByRole("textbox", { name: "Deadline question", exact: true })
+    .fill("What time is the launch?");
+  await page.getByRole("button", { name: "Edit request" }).click();
+  await analyze(page, revised);
+  await expect(
+    page.getByText("Your edited question will appear in Saved question edits."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Accept review" }).click();
+  await page.getByRole("tab", { name: "Questions" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Saved question edits" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("textbox", { name: "Deadline question", exact: true }),
+  ).toHaveValue("What time is the launch?");
+  await page.getByRole("button", { name: "Discard saved edit" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Saved question edits" }),
+  ).toHaveCount(0);
+});
+
 test("a thousand-word request shows pending batches and remains responsive", async ({
   page,
 }) => {
