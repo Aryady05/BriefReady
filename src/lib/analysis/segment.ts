@@ -7,6 +7,7 @@ export interface Span {
   normalizedEnd: number;
   rawStart: number;
   rawEnd: number;
+  fragment?: true;
 }
 
 const clauseBreak =
@@ -37,14 +38,50 @@ function hasVerbOrNumber(phrase: string): boolean {
   );
 }
 
-export function segmentRequest(request: NormalizedRequest): Span[] {
+export function segmentRequest(
+  request: NormalizedRequest,
+  maxSpanBytes = Infinity,
+): Span[] {
   const { text, offsetMap } = request;
   const spans: Span[] = [];
+  const encoder = new TextEncoder();
+  const encodedSize = (part: string) =>
+    encoder.encode(JSON.stringify(part).replaceAll(/[<>]/gu, "\\u0000"))
+      .length - 2;
 
-  function addSpan(start: number, end: number) {
+  function addSpan(start: number, end: number, fragment = false) {
     const untrimmed = text.slice(start, end);
     const value = untrimmed.trim();
     if (!value) return;
+    if (maxSpanBytes !== Infinity && encodedSize(untrimmed) > maxSpanBytes) {
+      let chunkStart = 0;
+      let chunkBytes = 0;
+      let boundary = 0;
+      let bytesAtBoundary = 0;
+      for (const { index, segment } of graphemes.segment(untrimmed)) {
+        const size = encodedSize(segment);
+        if (chunkBytes + size > maxSpanBytes && index > chunkStart) {
+          const split =
+            boundary > chunkStart &&
+            chunkBytes - bytesAtBoundary + size <= maxSpanBytes
+              ? boundary
+              : index;
+          addSpan(start + chunkStart, start + split, true);
+          chunkStart = split;
+          chunkBytes = split === boundary ? chunkBytes - bytesAtBoundary : 0;
+        }
+        chunkBytes += size;
+        if (/^\s+$/u.test(segment)) {
+          boundary = index + segment.length;
+          bytesAtBoundary = chunkBytes;
+        }
+      }
+      // A single oversized grapheme cannot be split without corrupting offsets.
+      if (chunkStart > 0) {
+        addSpan(start + chunkStart, end, true);
+        return;
+      }
+    }
 
     const normalizedStart =
       start + untrimmed.length - untrimmed.trimStart().length;
@@ -56,6 +93,7 @@ export function segmentRequest(request: NormalizedRequest): Span[] {
       normalizedEnd,
       rawStart: offsetMap[normalizedStart],
       rawEnd: offsetMap[normalizedEnd],
+      ...(fragment ? { fragment: true } : {}),
     });
   }
 

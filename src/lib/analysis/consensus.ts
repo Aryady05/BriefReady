@@ -51,9 +51,9 @@ export function decideConsensus(
   };
 }
 
-export function inspectRequest(raw: string) {
+export function inspectRequest(raw: string, maxSpanBytes?: number) {
   const request = normalizeRequest(raw);
-  const spans = segmentRequest(request);
+  const spans = segmentRequest(request, maxSpanBytes);
   const isIllustrativeDate = dateIllustrations(request.text);
   const rules = new Map(
     spans.map((span) => [span.id, inspectSpanRules(span, isIllustrativeDate)]),

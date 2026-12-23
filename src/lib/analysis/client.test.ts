@@ -67,6 +67,106 @@ describe("local contact redaction", () => {
 });
 
 describe("analysis transport", () => {
+  it("covers explicit bakery details and surfaces omitted evidence without confirming it", async () => {
+    const raw = [
+      "Build a modern 5-page WordPress website for a fictional bakery. Launch by March 15.",
+      "Pages: Home, About Us, Menu, Gallery, and Contact/Location.",
+      "Add a custom cake inquiry form and an embedded Instagram feed and a Google Maps widget.",
+      "No online checkout or e-commerce needed. I'll send the photos.",
+    ].join("\n");
+    const verified = [
+      ["pages_screens", "5-page"],
+      ["pages_screens", "Home"],
+      ["pages_screens", "About Us"],
+      ["pages_screens", "Menu"],
+      ["pages_screens", "Gallery"],
+      ["pages_screens", "Contact/Location"],
+      ["constraints_tech", "WordPress"],
+      ["deadline", "March 15"],
+      ["features", "custom cake inquiry form"],
+      ["features", "embedded Instagram feed"],
+      ["constraints_tech", "No online checkout or e-commerce needed"],
+      ["content_owner", "I'll send the photos"],
+    ] as const;
+    const review = await analyzeRequest(raw, {
+      signal: new AbortController().signal,
+      onProgress: () => {},
+      sendBatch: async (spans) => ({
+        checkerMode: "required",
+        items: verified.flatMap(([slot, quote]) => {
+          const span = spans.find(({ text }) => text.includes(quote));
+          if (!span) return [];
+          const valueStart = span.text.indexOf(quote);
+          return [
+            {
+              slot,
+              spanId: span.id,
+              valueStart,
+              valueEnd: valueStart + quote.length,
+              label: "confirmed",
+              reason: "explicit requirement",
+              supported: "yes",
+            },
+          ];
+        }),
+      }),
+    });
+    for (const [, quote] of verified) {
+      const item = review.items.find((candidate) => candidate.quote === quote);
+      expect(item?.label, quote).toBe("confirmed");
+      expect(raw.slice(item!.start!, item!.end!)).toBe(quote);
+    }
+    expect(review.details.incompleteExtraction).toBe(true);
+    expect(review.items).toContainEqual(
+      expect.objectContaining({
+        quote: "Google Maps widget",
+        label: "unclear",
+      }),
+    );
+  });
+
+  it("paces batches and retries a temporary quota refusal without retrying hard limits", async () => {
+    vi.useFakeTimers();
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json(
+          { error: "AI limit reached. Showing pattern-rules result." },
+          { status: 429, headers: { "Retry-After": "2" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ checkerMode: "required", items: [] }),
+      )
+      .mockResolvedValueOnce(
+        Response.json(
+          { error: "Daily request limit reached. Please try again tomorrow." },
+          { status: 429, headers: { "Retry-After": "600" } },
+        ),
+      );
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const onProgress = vi.fn();
+      const raw = `${"Background ".repeat(100)}. ${"Context ".repeat(150)}.`;
+      const result = analyzeRequest(raw, {
+        signal: new AbortController().signal,
+        onProgress,
+      });
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(onProgress.mock.lastCall?.[0][0].status).toBe("waiting for quota");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(fetch.mock.calls[0][1].body).toBe(fetch.mock.calls[1][1].body);
+      expect(
+        (await result).details.batches.map(({ status }) => status),
+      ).toEqual(["analysed", "not analysed"]);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
   it.each(["empty", "partial"] as const)(
     "keeps omitted bakery evidence Unclear after a successful %s extraction",
     async (mode) => {
@@ -150,7 +250,7 @@ describe("analysis transport", () => {
     expect(result.details.redactions[0].text).toBe("contact@example.com");
   });
 
-  it("reports 15-span batches and retains local evidence when a batch fails", async () => {
+  it("reports byte-sized batches and retains local evidence when a batch fails", async () => {
     const filler =
       "The client is describing the project background for reference without a decision";
     const paragraphs = Array.from(
@@ -173,21 +273,27 @@ describe("analysis transport", () => {
     });
 
     expect(sendBatch.mock.calls.map(([spans]) => spans.length)).toEqual([
-      15, 15, 1,
+      5, 5, 5, 6, 5, 5,
     ]);
     expect(updates[0].map(({ status }) => status)).toEqual([
+      "pending",
+      "pending",
+      "pending",
       "pending",
       "pending",
       "pending",
     ]);
     expect(updates.at(-1)?.map(({ status }) => status)).toEqual([
       "analysed",
+      "analysed",
+      "analysed",
       "not analysed",
       "analysed",
+      "analysed",
     ]);
-    expect(result.details.batches[1]).toEqual({
+    expect(result.details.batches[3]).toEqual({
       firstSpan: "S16",
-      lastSpan: "S30",
+      lastSpan: "S21",
       status: "not analysed",
       failedStage: "extractor",
     });

@@ -46,8 +46,7 @@ const cases: Case[] = [
       { slot: "deliverables", phrase: "website" },
       { slot: "deadline", phrase: "quickly" },
     ],
-    confirmed: ["website"],
-    unclear: ["modern", "quickly"],
+    unclear: ["website", "modern", "quickly"],
     missing: [
       "pages_screens",
       "features",
@@ -257,8 +256,8 @@ const cases: Case[] = [
   {
     name: "a thousand-word thread keeps a failed middle batch visible",
     raw: thread,
-    failSpan: "S16",
-    batchSizes: [15, 15, 1],
+    failSpan: "S13",
+    batchSizes: [6, 6, 6, 6, 6, 1],
     unclear: ["15 pages"],
   },
   {

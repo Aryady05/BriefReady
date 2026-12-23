@@ -256,7 +256,7 @@ test("a thousand-word request shows pending batches and remains responsive", asy
     const { spans } = route.request().postDataJSON();
     sizes.push(spans.length);
     await gate;
-    if (spans[0].id === "S16")
+    if (spans[0].id === "S7")
       return route.fulfill({
         status: 503,
         json: { error: "Injected batch failure" },
@@ -266,10 +266,10 @@ test("a thousand-word request shows pending batches and remains responsive", asy
   await page.goto("/");
   await page.getByRole("textbox", { name: "Client request" }).fill(raw);
   await page.getByRole("button", { name: "Analyze request" }).click();
-  await expect.poll(() => sizes.length).toBe(3);
+  await expect.poll(() => sizes.length).toBe(1);
   await expect(
     page.getByRole("list", { name: "Analysis batches" }).getByRole("listitem"),
-  ).toHaveCount(3);
+  ).toHaveCount(7);
   await page.getByRole("tab", { name: "Brief", exact: true }).click();
   await expect(
     page.getByRole("tab", { name: "Brief", exact: true }),
@@ -279,7 +279,7 @@ test("a thousand-word request shows pending batches and remains responsive", asy
     page.getByRole("button", { name: "Edit request" }),
   ).toBeVisible();
   await expect(page.getByText(/Batch 2 .*not analysed/u)).toBeVisible();
-  expect(sizes.sort((a, b) => a - b)).toEqual([10, 15, 15]);
+  expect(sizes).toEqual([6, 6, 6, 6, 6, 6, 4]);
 });
 
 test("keyboard-only flow reaches controls with visible focus and restores answers", async ({

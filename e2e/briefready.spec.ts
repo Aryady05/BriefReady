@@ -54,7 +54,7 @@ test("reviews a redacted request, traces a quote, and copies an edited draft", a
   await page.route("**/api/analyze", async (route) => {
     expect(route.request().postDataJSON()).toEqual({
       spans: [
-        { id: "S1", text: "Build a modern website quickly" },
+        { id: "S1", text: "Build a website" },
         { id: "S2", text: "Email [EMAIL]" },
       ],
     });
@@ -66,8 +66,8 @@ test("reviews a redacted request, traces a quote, and copies an edited draft", a
             spanId: "S1",
             slot: "deliverables",
             label: "confirmed",
-            valueStart: 15,
-            valueEnd: 22,
+            valueStart: 8,
+            valueEnd: 15,
             supported: "yes",
             reason: "explicit requirement",
           },
@@ -81,7 +81,7 @@ test("reviews a redacted request, traces a quote, and copies an edited draft", a
   await page.getByRole("button", { name: "Try example" }).click();
   const request = page.getByRole("textbox", { name: "Client request" });
   await expect(request).toHaveValue("Build a modern website quickly");
-  await request.fill("Build a modern website quickly. Email test@example.com.");
+  await request.fill("Build a website. Email test@example.com.");
   await page.getByRole("button", { name: "Analyze request" }).click();
 
   const review = page.getByRole("tabpanel", { name: "Review" });

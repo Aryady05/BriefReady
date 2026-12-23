@@ -21,11 +21,13 @@ export interface SpanRules {
 }
 
 const actor =
-  "(?:the client|our team|the team|the agency|the builder|the designer|the developer|client|we|you)";
+  "(?:the client|our team|the team|the agency|the builder|the designer|the developer|client|I|we|you)";
 const technology =
   "(?:WordPress|Webflow|Shopify|Next\\.js|React|Vue(?:\\.js)?|Angular|Svelte|TypeScript|JavaScript|Node\\.js|PHP|Python|PostgreSQL|MySQL|SQLite|Firebase|Supabase|Stripe|Vercel|AWS|Figma)";
 const namedColors =
   "(?:black|white|navy|blue|red|green|gold|purple|orange|gray|grey|yellow|pink|teal)";
+const contentKind =
+  "(?:copy|content|images|(?:product\\s+)?photos|text|assets|product descriptions)";
 
 const patterns: Partial<Record<Slot, readonly RegExp[]>> = {
   deliverables: [
@@ -33,14 +35,15 @@ const patterns: Partial<Record<Slot, readonly RegExp[]>> = {
   ],
   pages_screens: [
     /\b\d+(?:[ -]+)(?:pages?|screens?)\b/giu,
-    /\b(?:home|about(?: us)?|contact|pricing|services|checkout|product|portfolio|login|sign[- ]up|faq|settings)\s+(?:pages?|screens?)\b/giu,
+    /\b(?:home|about(?: us)?|contact|menu|gallery|location|pricing|services|checkout|product|portfolio|login|sign[- ]up|faq|settings)\s+(?:pages?|screens?)\b/giu,
   ],
   features: [
     /\b(?:(?:custom\s+)?CRM|contact forms?|booking (?:system|form)|appointment scheduling|shopping carts?|newsletter sign[- ]?up|user authentication|log[- ]?in|password reset|product search|file uploads?|payment processing|user profiles?|two-factor authentication)\b/giu,
+    /\b(?:(?:custom\s+)?(?:[\p{L}-]+\s+)?inquiry forms?|(?:embedded\s+)?Instagram feeds?|(?:embedded\s+)?Google Maps (?:widgets?|embeds?)|(?:reference\s+)?photo uploads?|mobile[- ]responsive)\b/giu,
   ],
   content_owner: [
     new RegExp(
-      `\\b${actor}\\s+(?:(?:will|must|should)\\s+)?(?:provides?|supplies|supply|sends?|writes?|owns?)\\s+(?:(?:the|all)\\s+)?(?:copy|content|images|photos|text|assets|product descriptions)\\b`,
+      `\\b(?:${actor}\\s+(?:(?:will|must|should)\\s+)?|(?:I|we)['’]ll\\s+)(?:provides?|supplies|supply|sends?|hands? over|writes?|owns?)\\s+(?:(?:the|all|our|my)\\s+)?${contentKind}(?:(?:,\\s*(?:and\\s+)?|\\s+and\\s+)${contentKind})*\\b`,
       "giu",
     ),
   ],
@@ -59,6 +62,7 @@ const patterns: Partial<Record<Slot, readonly RegExp[]>> = {
       "giu",
     ),
     /\b(?:no|without)\s+(?:a\s+)?(?:database|third-party integrations?|user accounts?|cookies)\b/giu,
+    /\b(?:no|without)\s+(?:online checkout(?:\s+or\s+e[- ]commerce)?|e[- ]commerce)(?:\s+needed)?\b/giu,
     /\b(?:under|within|at most|less than)\s+\d+(?:\.\d+)?\s*(?:ms|milliseconds?|seconds?|MB|KB)\b/giu,
   ],
   responsibilities: [
@@ -141,7 +145,8 @@ export function inspectSpanRules(
     ...match,
     slot: vagueSlot(match.term, text),
   }));
-  if (injection.test(text)) return { concrete, vague };
+  // A size-split clause may have lost negation or conditions from its context.
+  if (span.fragment || injection.test(text)) return { concrete, vague };
 
   function addPattern(
     slot: Slot,
@@ -158,6 +163,20 @@ export function inspectSpanRules(
       for (const match of text.matchAll(expression)) {
         addPattern(slot, match.index, match.index + match[0].length);
       }
+    }
+  }
+
+  const pageList = /(?:^|\s)pages\s*:\s*(.+)$/iu.exec(text);
+  if (pageList) {
+    const list = pageList[1];
+    const listStart = pageList.index + pageList[0].length - list.length;
+    for (const name of list.matchAll(
+      /(?:^\s*|,\s*(?:and\s+)?|\s+and\s+)([\p{L}][\p{L}\p{N} /-]*?)(?=\s*,|\s+and\s+|\s*$)/giu,
+    )) {
+      if (uncertainPrefix.test(name[1]) || uncertainSuffix.test(name[1]))
+        continue;
+      const start = listStart + name.index + name[0].length - name[1].length;
+      addPattern("pages_screens", start, start + name[1].length);
     }
   }
 
@@ -184,6 +203,14 @@ export function inspectSpanRules(
     }
   }
 
+  // A generic website plus vague qualifiers leaves the scope unresolved.
+  if (
+    vague.length &&
+    concrete.length === 1 &&
+    concrete[0].slot === "deliverables" &&
+    /^websites?$/iu.test(text.slice(concrete[0].start, concrete[0].end))
+  )
+    return { concrete: [], vague };
   return { concrete, vague };
 }
 

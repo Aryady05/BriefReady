@@ -9,6 +9,7 @@ import {
   batchResponseSchema,
   extractionKey,
   MODEL_TIMEOUT_MS,
+  wrapClientData,
   type BatchItem,
   type BatchResponse,
   type CheckerMode,
@@ -22,13 +23,15 @@ import {
 } from "./redact";
 import { AI_LIMIT_NOTICE } from "../llm-notice";
 
-const LONG_REQUEST_WORDS = 600;
-const SPANS_PER_BATCH = 15;
+const SPANS_PER_BATCH = 8;
+const MAX_BATCH_BYTES = 1450;
+const MAX_SPAN_BYTES = 1200;
+const MAX_BATCH_PATTERNS = 8;
 
 export interface BatchStatus {
   firstSpan: string;
   lastSpan: string;
-  status: "pending" | "analysed" | "not analysed";
+  status: "pending" | "waiting for quota" | "analysed" | "not analysed";
   failedStage?: "extractor" | "checker";
 }
 
@@ -47,9 +50,36 @@ class AnalysisLimitError extends Error {}
 type RequestBatch = (
   spans: readonly ModelSpan[],
   signal: AbortSignal,
+  onWait?: () => void,
 ) => Promise<BatchResponse>;
 
-async function requestBatch(spans: readonly ModelSpan[], signal: AbortSignal) {
+const quotaMessages = [
+  AI_LIMIT_NOTICE,
+  "Daily request limit reached. Please try again tomorrow.",
+  "Too many requests. Please wait a minute and try again.",
+];
+
+function waitForQuota(ms: number, signal: AbortSignal) {
+  signal.throwIfAborted();
+  return new Promise<void>((resolve, reject) => {
+    const cancel = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", cancel);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", cancel, { once: true });
+  });
+}
+
+async function requestBatch(
+  spans: readonly ModelSpan[],
+  signal: AbortSignal,
+  onWait?: () => void,
+  allowRetry = true,
+): Promise<BatchResponse> {
   const result = await fetch("/api/analyze", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -65,14 +95,18 @@ async function requestBatch(spans: readonly ModelSpan[], signal: AbortSignal) {
       const body: unknown = await result.json().catch(() => null);
       const message =
         body && typeof body === "object" && "error" in body ? body.error : null;
-      if (
-        typeof message === "string" &&
-        [
-          AI_LIMIT_NOTICE,
-          "Daily request limit reached. Please try again tomorrow.",
-          "Too many requests. Please wait a minute and try again.",
-        ].includes(message)
-      ) {
+      if (typeof message === "string" && quotaMessages.includes(message)) {
+        const retrySeconds = Number(result.headers.get("Retry-After"));
+        if (
+          allowRetry &&
+          result.status === 429 &&
+          retrySeconds > 0 &&
+          retrySeconds <= 60
+        ) {
+          onWait?.();
+          await waitForQuota(retrySeconds * 1000, signal);
+          return requestBatch(spans, signal, onWait, false);
+        }
         throw new AnalysisLimitError(message);
       }
     }
@@ -84,15 +118,29 @@ async function requestBatch(spans: readonly ModelSpan[], signal: AbortSignal) {
 
 function groupSpans(
   spans: readonly RedactedSpan[],
-  wordCount: number,
+  rules: ReturnType<typeof inspectRequest>["rules"],
 ): RedactedSpan[][] {
-  if (!spans.length) return [];
-  if (wordCount <= LONG_REQUEST_WORDS) return [[...spans]];
-
+  const encoder = new TextEncoder();
   const groups: RedactedSpan[][] = [];
-  for (let start = 0; start < spans.length; start += SPANS_PER_BATCH) {
-    groups.push(spans.slice(start, start + SPANS_PER_BATCH));
+  let batch: RedactedSpan[] = [];
+  let patterns = 0;
+  for (const span of spans) {
+    const nextPatterns = rules.get(span.id)?.concrete.length ?? 0;
+    const next = [...batch, span].map(({ id, text }) => ({ id, text }));
+    if (
+      batch.length &&
+      (batch.length === SPANS_PER_BATCH ||
+        patterns + nextPatterns > MAX_BATCH_PATTERNS ||
+        encoder.encode(wrapClientData(next)).length > MAX_BATCH_BYTES)
+    ) {
+      groups.push(batch);
+      batch = [];
+      patterns = 0;
+    }
+    batch.push(span);
+    patterns += nextPatterns;
   }
+  if (batch.length) groups.push(batch);
   return groups;
 }
 
@@ -119,13 +167,13 @@ export async function analyzeRequest(
   raw: string,
   { signal, onProgress, sendBatch = requestBatch }: AnalyzeOptions,
 ) {
-  const inspection = inspectRequest(raw);
+  const inspection = inspectRequest(raw, MAX_SPAN_BYTES);
   const { redactedSpans, redactions } = redactSpans(
     inspection.request,
     inspection.spans,
   );
   const wordCount = raw.trim().split(/\s+/u).filter(Boolean).length;
-  const groups = groupSpans(redactedSpans, wordCount);
+  const groups = groupSpans(redactedSpans, inspection.rules);
   const batches: BatchStatus[] = groups.map((group) => ({
     firstSpan: group[0].id,
     lastSpan: group[group.length - 1].id,
@@ -133,41 +181,55 @@ export async function analyzeRequest(
   }));
   onProgress([...batches]);
 
-  const outcomes = await Promise.allSettled(
-    groups.map(async (group, index) => {
-      const spans = group.map(({ id, text }) => ({ id, text }));
-      try {
-        const { items, checkerMode } = await sendBatch(spans, signal);
-        const checkFailed =
-          checkerMode === "required" &&
-          items.some(
-            ({ supported }) =>
-              supported === "unavailable" || supported === "not-run",
-          );
-        batches[index] = checkFailed
-          ? {
-              ...batches[index],
-              status: "not analysed",
-              failedStage: "checker",
-            }
-          : { ...batches[index], status: "analysed" };
-        return {
-          items: restoreOffsets(group, items),
-          checkerMode,
-          returnedCount: items.length,
-        };
-      } catch (error) {
-        batches[index] = {
-          ...batches[index],
-          status: "not analysed",
-          failedStage: "extractor",
-        };
-        throw error;
-      } finally {
-        if (!signal.aborted) onProgress([...batches]);
-      }
-    }),
-  );
+  async function runBatch(group: RedactedSpan[], index: number) {
+    const spans = group.map(({ id, text }) => ({ id, text }));
+    try {
+      const { items, checkerMode } = await sendBatch(spans, signal, () => {
+        batches[index] = { ...batches[index], status: "waiting for quota" };
+        onProgress([...batches]);
+      });
+      const checkFailed =
+        checkerMode === "required" &&
+        items.some(
+          ({ supported }) =>
+            supported === "unavailable" || supported === "not-run",
+        );
+      batches[index] = checkFailed
+        ? {
+            ...batches[index],
+            status: "not analysed",
+            failedStage: "checker",
+          }
+        : { ...batches[index], status: "analysed" };
+      return {
+        items: restoreOffsets(group, items),
+        checkerMode,
+        returnedCount: items.length,
+      };
+    } catch (error) {
+      batches[index] = {
+        ...batches[index],
+        status: "not analysed",
+        failedStage: "extractor",
+      };
+      throw error;
+    } finally {
+      if (!signal.aborted) onProgress([...batches]);
+    }
+  }
+  type BatchResult = Awaited<ReturnType<typeof runBatch>>;
+  const outcomes: PromiseSettledResult<BatchResult>[] = [];
+  for (const [index, group] of groups.entries()) {
+    signal.throwIfAborted();
+    try {
+      outcomes.push({
+        status: "fulfilled",
+        value: await runBatch(group, index),
+      });
+    } catch (reason) {
+      outcomes.push({ status: "rejected", reason });
+    }
+  }
   signal.throwIfAborted();
 
   const modes = outcomes.flatMap((outcome) =>
@@ -207,8 +269,8 @@ export async function analyzeRequest(
         (candidate) =>
           candidate.slot === item.slot &&
           candidate.spanId === item.spanId &&
-          candidate.start < item.end &&
-          item.start < candidate.end,
+          candidate.start <= item.start &&
+          item.end <= candidate.end,
       ),
   );
   const recoveredCandidates = recovered.map((item) => ({

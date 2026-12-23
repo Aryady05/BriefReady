@@ -48,7 +48,7 @@ it("opens the example and navigates between verbatim source quotes and brief fie
   await openExample();
   const original = screen.getByRole("region", { name: "Original request" });
   const review = screen.getByRole("tabpanel", { name: "Review" });
-  expect(within(review).getByText("1 Confirmed")).toBeVisible();
+  expect(within(review).getByText("0 Confirmed")).toBeVisible();
   expect(within(review).getByRole("button", { name: "modern" })).toBeVisible();
   expect(within(review).getByRole("button", { name: "quickly" })).toBeVisible();
 
@@ -60,7 +60,19 @@ it("opens the example and navigates between verbatim source quotes and brief fie
     within(original).getByRole("button", { name: /^modern\./u }),
   ).toHaveClass("source-active");
 
-  fireEvent.click(screen.getByRole("button", { name: "Show quote" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Review" }));
+  fireEvent.click(
+    within(screen.getByRole("tabpanel", { name: "Review" })).getByRole(
+      "button",
+      { name: /^website$/u },
+    ),
+  );
+  await waitFor(() =>
+    expect(screen.getByRole("textbox", { name: "Deliverables" })).toHaveFocus(),
+  );
+  expect(screen.getByRole("textbox", { name: "Deliverables" })).toHaveValue(
+    "To be confirmed",
+  );
   expect(
     within(original).getByRole("button", { name: /^website\./u }),
   ).toHaveClass("source-active");

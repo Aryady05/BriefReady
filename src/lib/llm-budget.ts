@@ -47,12 +47,30 @@ export function createTokenBudget() {
       0,
     );
     if (
-      bucket.requests.length >= minuteCalls ||
+      estimatedTokens > minuteTokens ||
       bucket.dayCalls >= dailyCalls ||
-      reserved + estimatedTokens > minuteTokens ||
       bucket.dayTokens + estimatedTokens > dailyTokens
     ) {
       throw new LlmError("quota", "AI limit reached.", 429);
+    }
+    if (
+      bucket.requests.length >= minuteCalls ||
+      reserved + estimatedTokens > minuteTokens
+    ) {
+      let remaining = reserved;
+      for (const [index, entry] of bucket.requests.entries()) {
+        remaining -= entry.tokens;
+        if (
+          bucket.requests.length - index - 1 < minuteCalls &&
+          remaining + estimatedTokens <= minuteTokens
+        )
+          throw new LlmError(
+            "quota",
+            "AI limit reached.",
+            429,
+            entry.at + 60_000 - now,
+          );
+      }
     }
     const reservation = { at: now, tokens: estimatedTokens };
     bucket.requests.push(reservation);

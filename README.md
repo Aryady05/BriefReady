@@ -18,7 +18,7 @@ The server startup check requires the key and model variables. Keep both local e
 ## Architecture
 
 1. The browser normalizes smart quotes, nonbreaking spaces, and hard wraps. It segments the request into numbered clauses and keeps a map to the original UTF-16 offsets. Displayed quotes come from slices of the original text.
-2. The browser masks detected email addresses and phone numbers in the model spans. The original wording and the list of redactions remain in the browser session. A request over 600 words runs in groups of 15 spans with per-batch status.
+2. The browser masks detected email addresses and phone numbers in the model spans. The original wording and the list of redactions remain in the browser session. The browser processes batches in order and sizes them by encoded payload and local rule coverage. Normal batches fit within 1,450 bytes, eight spans, and eight locally recognized patterns. Oversized clauses split at word or grapheme boundaries. The rules leave fragments unresolved when the split could hide context. Batch progress shows quota waits. A temporary local 429 can retry once at the time specified by the server. Daily limits, provider credit errors, and batches that still fail remain visible.
 3. `POST /api/analyze` accepts the redacted spans. Groq returns JSON constrained by a strict schema. A different prompt checks all extracted items together against their spans and slots. Each attempt has a 10-second timeout, and extraction, checking, retries, and backoff share a 25-second deadline for each API batch. Zod validates every response, and the browser rejects invalid or redacted value ranges.
 4. The browser confirms a value only when the extractor, the enabled checker, and the local rules agree. With the checker off, extractor agreement and a concrete local pattern are required. Conflicting values in a slot are downgraded together. The browser computes Missing labels and ranks the follow-up questions from templates.
 5. One reducer keeps the brief, checklist, and questions in sync. User edits retain provenance and survive re-analysis. The app has no accounts, database, request history, or saved drafts.
@@ -29,12 +29,12 @@ The server startup check requires the key and model variables. Keep both local e
 | --------------------- | -------------------------------------------------- | --------------------------------------- |
 | Lint                  | `npm run lint`                                     | Passed                                  |
 | TypeScript            | `npm run typecheck`                                | Passed                                  |
-| Unit and route tests  | `npm test`                                         | 216 passed                              |
+| Unit and route tests  | `npm test`                                         | 226 passed                              |
 | Adversarial requests  | `npm test -- src/lib/analysis/adversarial.test.ts` | 30 of 30 passed (100%)                  |
 | Production build      | `npm run build`                                    | Passed                                  |
 | Chromium verification | `npm run test:e2e`                                 | 25 passed in development and production |
 
-The table records the latest Groq migration regression checks. Adapter tests use mocked fetch, including timeout, quota, deadline, fallback, schema, and throttle cases. Existing consensus, reducer, snapshot, and quote tests remain unchanged during the migration.
+The table records the current regression suite. Adapter tests use mocked fetch, including timeout, quota, deadline, fallback, schema, and throttle cases. The suite verifies that the built-in example has zero Confirmed items even when both models approve the generic website term. It also checks detailed bakery evidence, sequential batching, quota waits, and continued review after a failed batch.
 
 ### Provider verification
 
@@ -57,6 +57,8 @@ All 25 browser tests passed again against the production build after the conflic
 A secret scan found zero current or previous provider key matches in tracked/untracked source and 515 generated files. No public environment variable contained a key. Production dependency audit reported zero vulnerabilities. Runtime code reads only the Groq key. The unchanged browser-test configuration still contains an obsolete fake Gemini fixture variable.
 
 Run the opt-in live extraction check in PowerShell with `$env:LIVE_LLM = '1'; npm run test:live`. It sends only the built-in fake request and uses the configured server adapter. Successful local rules tests do not establish live model accuracy.
+
+The subsequent QA run used synthetic text with the revised batching and rules. The built-in example produced zero Confirmed items in Chromium. The detailed bakery request completed all three batches with exact quotes. The deadline, named pages, form, Instagram feed, and map appeared as Confirmed. The page count, WordPress, checkout exclusion, and content handoff stayed Unclear. The example date was never confirmed. A separate 1,000-word run completed all five batches in 123 seconds, using six Groq calls and three local quota waits. Every quote matched its raw slice. The run used the free-tier limits and did not inject provider failures.
 
 Install the smoke test browser with `npx playwright install --with-deps chromium`. The adversarial tests and browser smoke use deterministic provider fixtures. They exercise prompt-injection handling, conflicts, offsets, redaction, timeouts, and review behavior without calling an inference provider. The Chromium test also checks keyboard tabs, quote focus, clipboard output, text and control contrast in both themes, and layout at 320px. Use `E2E_BASE_URL` to attach browser checks to an already running server with its server environment configured.
 

@@ -184,7 +184,11 @@ export async function callStructuredModel(
                 !signal.aborted,
               )
             : new LlmError("network", "Groq could not be reached.");
-      if (failure.kind === "quota") context.stats.quotaReached = true;
+      if (
+        failure.kind === "quota" &&
+        !(status === 0 && failure.retryAfterMs > 0)
+      )
+        context.stats.quotaReached = true;
     } finally {
       clearTimeout(timer);
       console.info(
@@ -197,6 +201,7 @@ export async function callStructuredModel(
           model,
           fallback: attempt > 1,
           tokens: usedTokens ?? null,
+          reservedTokens: estimatedTokens,
           finishReason,
           failure: failure?.kind,
         }),

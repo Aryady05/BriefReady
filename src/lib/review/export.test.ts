@@ -34,9 +34,9 @@ const exampleState = reviewReducer(
 );
 
 describe("copy draft", () => {
-  it("copies confirmed facts and unresolved placeholders in plain text", () => {
+  it("keeps the vague example unresolved in plain text", () => {
     const brief = formatCopy(exampleState, "brief", "text");
-    expect(brief).toContain("Deliverables: website");
+    expect(brief).toContain("Deliverables: To be confirmed");
     expect(brief).toContain("Design direction: To be confirmed");
     expect(brief).toContain("Deadline: To be confirmed");
     expect(brief).not.toMatch(/modern|quickly/u);

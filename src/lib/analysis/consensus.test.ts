@@ -438,7 +438,8 @@ describe("grounded rules and review", () => {
       items
         .filter((item) => item.label === "unclear")
         .map((item) => item.quote),
-    ).toEqual(["modern", "quickly"]);
+    ).toEqual(["website", "modern", "quickly"]);
+    expect(items.some(({ label }) => label === "confirmed")).toBe(false);
     for (const slot of [
       "pages_screens",
       "features",
@@ -451,7 +452,8 @@ describe("grounded rules and review", () => {
       );
       expect(questions).toContainEqual(expect.objectContaining({ slot }));
     }
-    expect(questions.slice(0, 5).map((question) => question.slot)).toEqual([
+    expect(questions.slice(0, 6).map((question) => question.slot)).toEqual([
+      "deliverables",
       "pages_screens",
       "features",
       "deadline",

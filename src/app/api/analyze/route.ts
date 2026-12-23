@@ -131,7 +131,16 @@ export async function POST(request: Request): Promise<Response> {
           error instanceof LlmError && error.kind === "quota"
             ? (error.status ?? 402)
             : 503,
-        headers: callHeaders(callStats),
+        headers: {
+          ...callHeaders(callStats),
+          ...(error instanceof LlmError &&
+          error.kind === "quota" &&
+          error.status === 429 &&
+          error.retryAfterMs > 0 &&
+          !callStats?.requests
+            ? { "Retry-After": String(Math.ceil(error.retryAfterMs / 1000)) }
+            : {}),
+        },
       },
     );
   }
