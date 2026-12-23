@@ -60,7 +60,17 @@ Run the opt-in live extraction check in PowerShell with `$env:LIVE_LLM = '1'; np
 
 Install the smoke test browser with `npx playwright install --with-deps chromium`. The adversarial tests and browser smoke use deterministic provider fixtures. They exercise prompt-injection handling, conflicts, offsets, redaction, timeouts, and review behavior without calling an inference provider. The Chromium test also checks keyboard tabs, quote focus, clipboard output, text and control contrast in both themes, and layout at 320px. Use `E2E_BASE_URL` to attach browser checks to an already running server with its server environment configured.
 
-The earlier public deployment used Gemini and returned HTTP 503 for live analysis. Local migration does not update the public deployment. Production needs the Groq server configuration and a new deployment.
+The earlier Gemini deployment was replaced with Groq after the server-only production key and approved model variables were configured. Production verification is recorded below.
+
+### Public production verification (24 December 2026)
+
+The production deployment serves [BriefReady](https://briefready-gamma-three.vercel.app) from runtime commit `c37aa7b393101ce93c6990eb6f921de679315f8b`. A normal unauthenticated home request returned HTTP 200. The Groq key is a server-only Production Secret; both role model variables and their fallback list are configured. The public notice names Groq and describes email/phone redaction.
+
+One real public analysis of the exact fake example completed in 1,990 ms with two model calls, answered by the approved 120B extractor and 20B checker. JSON and raw quote validation passed, both vague terms were Unclear, required unresolved slots were Missing, and no item was Confirmed. A separate real-provider browser flow passed Review, Brief, Checklist, Questions, quote highlighting, verdict details, editing, undo, both clipboard formats, provenance, redaction notice, and reset. Its full interaction sequence took 2,706 ms. It produced zero console errors/warnings and zero failed requests. Six downloaded application scripts contained none of the current or previous provider key values.
+
+`E2E_BASE_URL=https://briefready-gamma-three.vercel.app npm run test:e2e` completed with 25 passed and zero failed tests. These regression tests use intercepted provider fixtures; the two real analyses above are separate. Axe reported zero violations in empty, results, error, and limited states, each in light and dark themes, with no moderate violations.
+
+The Vercel build completed with four warning lines: two warn that the existing open Node engine range can select future major versions, and two report an unsupported host npm `cache-dir` environment setting. They did not prevent installation, build, startup, or live analysis. The engine range remains as configured in the verified source; the npm warning concerns the hosting environment. Neither warning was hidden. The local production build had no warnings.
 
 ## Groq behavior
 
