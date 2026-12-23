@@ -1,7 +1,7 @@
 import { normalizeRequest } from "./normalize";
 import type { CheckerMode } from "./protocol";
 import { generateQuestions, type VagueFlag } from "./questions";
-import { evaluateRules, inspectSpanRules } from "./rules";
+import { dateIllustrations, evaluateRules, inspectSpanRules } from "./rules";
 import type { Extraction, Item } from "./schemas";
 import { getRawSpanValue, segmentRequest, type Span } from "./segment";
 import { SLOTS } from "./slots";
@@ -54,7 +54,10 @@ export function decideConsensus(
 export function inspectRequest(raw: string) {
   const request = normalizeRequest(raw);
   const spans = segmentRequest(request);
-  const rules = new Map(spans.map((span) => [span.id, inspectSpanRules(span)]));
+  const isIllustrativeDate = dateIllustrations(request.text);
+  const rules = new Map(
+    spans.map((span) => [span.id, inspectSpanRules(span, isIllustrativeDate)]),
+  );
 
   for (const [index, span] of spans.entries()) {
     const previous = spans[index - 1];
@@ -161,41 +164,64 @@ export function patternFallback(
   );
 }
 
-function canonicalValue(item: Item): string {
-  const value = (item.value ?? "")
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/\s+/gu, " ")
-    .trim();
-  if (item.slot !== "pages_screens") return value;
-
-  const count = /^(\d+)[ -]+(page|screen)s?$/u.exec(value);
-  return count ? `${count[1].replace(/^0+(?=\d)/u, "")} ${count[2]}` : value;
+function conflictWith(item: Item, other: Item): Item {
+  return {
+    ...item,
+    label: "unclear",
+    reason: `conflicts with item ${other.id}`,
+  };
 }
 
-export function resolveConflicts(items: readonly Item[]): Item[] {
-  const confirmed = new Map<Item["slot"], { item: Item; value: string }[]>();
-  for (const item of items) {
-    if (item.label !== "confirmed") continue;
-    const group = confirmed.get(item.slot) ?? [];
-    group.push({ item, value: canonicalValue(item) });
-    confirmed.set(item.slot, group);
-  }
-
-  return items.map((item) => {
-    if (item.label !== "confirmed") return item;
-    const value = canonicalValue(item);
-    const conflict = confirmed
-      .get(item.slot)
-      ?.find((other) => other.value !== value);
-    return conflict
-      ? {
-          ...item,
-          label: "unclear",
-          reason: `conflicts with item ${conflict.item.id}`,
-        }
-      : item;
+function resolveDeadlineConflicts(
+  inspection: Inspection,
+  items: readonly Item[],
+): Item[] {
+  const spans = new Map(inspection.spans.map((span) => [span.id, span]));
+  const dates = items.flatMap((item) => {
+    if (
+      item.slot !== "deadline" ||
+      item.label !== "confirmed" ||
+      item.spanId === null
+    )
+      return [];
+    const span = spans.get(item.spanId);
+    if (!span) return [];
+    const matches = inspection.rules.get(span.id)?.concrete.filter((match) => {
+      if (!match.date || item.start === null || item.end === null) return false;
+      const start =
+        inspection.request.offsetMap[span.normalizedStart + match.start];
+      const end =
+        inspection.request.offsetMap[span.normalizedStart + match.end];
+      return item.start <= start && end <= item.end;
+    });
+    if (matches?.length !== 1 || !matches[0].date) return [];
+    const [match] = matches;
+    const context = span.text.slice(0, match.start);
+    const target = context
+      .replace(
+        /\b(?:by|is|on|for|due|date|deadline|must|be|will|should|the|a|our|to|no|later|than)\b/giu,
+        " ",
+      )
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim();
+    return [{ item, date: matches[0].date, target }];
   });
+  const conflicts = new Map<string, Item>();
+  for (const entry of dates) {
+    const other = dates.find(
+      (candidate) =>
+        candidate.target === entry.target &&
+        (candidate.date.month !== entry.date.month ||
+          candidate.date.day !== entry.date.day ||
+          (candidate.date.year !== null &&
+            entry.date.year !== null &&
+            candidate.date.year !== entry.date.year)),
+    );
+    if (other)
+      conflicts.set(entry.item.id, conflictWith(entry.item, other.item));
+  }
+  return items.map((item) => conflicts.get(item.id) ?? item);
 }
 
 function resolvePageCountConflicts(
@@ -208,7 +234,8 @@ function resolvePageCountConflicts(
     (inspection.rules.get(span.id)?.concrete ?? []).flatMap((hit) => {
       if (hit.slot !== "pages_screens") return [];
       const text = span.text.slice(hit.start, hit.end);
-      if (!/^\d+[ -]+(?:pages?|screens?)$/iu.test(text)) return [];
+      const count = /^(\d+)[ -]+(page|screen)s?$/iu.exec(text);
+      if (!count) return [];
       const raw = getRawSpanValue(inspection.request, span, hit.start, hit.end);
       if (!raw) return [];
       const matches = items.filter(
@@ -236,23 +263,28 @@ function resolvePageCountConflicts(
       };
       return (matches.length ? matches : [source]).map((item) => ({
         item,
-        value: canonicalValue({ ...item, value: text }),
+        source,
+        unit: count[2].toLowerCase(),
+        value: count[1].replace(/^0+(?=\d)/u, ""),
       }));
     }),
   );
-  if (!evidence.some(({ item }) => item.label === "confirmed"))
-    return [...items];
-  if (new Set(evidence.map(({ value }) => value)).size < 2) return [...items];
 
   const conflicts = new Map<string, Item>();
   for (const entry of evidence) {
-    const other = evidence.find((candidate) => candidate.value !== entry.value);
-    if (other)
-      conflicts.set(entry.item.id, {
-        ...entry.item,
-        label: "unclear",
-        reason: `conflicts with item ${other.item.id}`,
-      });
+    const other = evidence.find(
+      (candidate) =>
+        candidate.unit === entry.unit &&
+        candidate.value !== entry.value &&
+        (candidate.item.label === "confirmed" ||
+          entry.item.label === "confirmed"),
+    );
+    if (!other) continue;
+    const opposingItem =
+      other.item.id === entry.item.id ? other.source : other.item;
+    conflicts.set(entry.item.id, conflictWith(entry.item, opposingItem));
+    if (opposingItem === other.source)
+      conflicts.set(opposingItem.id, conflictWith(opposingItem, entry.item));
   }
   return [
     ...items.map((item) => conflicts.get(item.id) ?? item),
@@ -315,7 +347,8 @@ export function assembleReview(
   checkerVerdicts: ReadonlyMap<string, Verdicts["checker"]>,
   checkerMode: CheckerMode = "required",
 ) {
-  const items = resolveConflicts(
+  const items = resolveDeadlineConflicts(
+    inspection,
     resolvePageCountConflicts(
       inspection,
       candidates.map(

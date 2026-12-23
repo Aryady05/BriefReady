@@ -93,7 +93,7 @@ Import the GitHub repository into Vercel as a Next.js project. Configure `GROQ_A
 ## Known limitations
 
 - The two role models can agree and still misread a quote. During fallback, both roles may use the same model. The local rules are an additional gate, and the verdict panel exposes all three signals for review. Provider outages and endpoint differences can still force limited mode.
-- The local rules favor concrete English patterns. Relative dates, ambiguous numeric dates, unusual phrasing, and requirements split across clauses can stay Unclear. Different confirmed values in a slot are treated as conflicting even when a client may intend both.
+- The local rules favor concrete English patterns. Relative dates, illustrative dates, ambiguous numeric dates, and requirements split across clauses can stay Unclear. Conflict checks compare page or screen counts within the same unit and calendar dates with matching deadline wording. Distinct features and named pages can coexist in a slot.
 - Redaction covers recognizable email addresses and phone numbers. Names and other personal information can reach Groq. Global ZDR must be configured in Groq Data Controls; application redaction does not remove all personal information.
 
 ## Roadmap

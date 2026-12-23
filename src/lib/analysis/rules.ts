@@ -8,6 +8,7 @@ export interface PatternMatch {
   slot: Slot;
   start: number;
   end: number;
+  date?: { month: number; day: number; year: number | null };
 }
 
 type VagueMatch = PatternMatch & {
@@ -71,6 +72,20 @@ const patterns: Partial<Record<Slot, readonly RegExp[]>> = {
 const patternEntries = Object.entries(patterns) as [Slot, readonly RegExp[]][];
 const deadlineContext =
   /\b(?:by|due|deadline|deliver(?:y)?|ship|launch|ready)\b/iu;
+const placeholderMarker =
+  /\b(?:insert|enter|replace|placeholder|tbd|tbc|to be (?:confirmed|determined|added)|example)\b|\be\.g\./iu;
+const exampleDatePrefix =
+  /(?:\be\.g\.|\bfor (?:example|instance)|\bas an example|\b(?:example|sample|illustrative|placeholder)\s+date)[\s,:]*(?:(?:launch|deliver|ship)\s+)?(?:(?:by|on)\s+)?$/iu;
+
+export function dateIllustrations(text: string) {
+  const placeholders = [
+    ...text.matchAll(/\[[^\]]*\]|\{[^}]*\}|<[^>]*>/gu),
+  ].filter(([phrase]) => placeholderMarker.test(phrase));
+  return (start: number, end: number) =>
+    placeholders.some(
+      (match) => start < match.index + match[0].length && match.index < end,
+    ) || exampleDatePrefix.test(text.slice(Math.max(0, start - 100), start));
+}
 const dateReference = {
   instant: new Date("2000-01-01T12:00:00Z"),
   timezone: 0,
@@ -116,7 +131,10 @@ function explicitCalendarDate(text: string): boolean {
   );
 }
 
-export function inspectSpanRules(span: Span): SpanRules {
+export function inspectSpanRules(
+  span: Span,
+  isIllustrativeDate: ReturnType<typeof dateIllustrations>,
+): SpanRules {
   const { text } = span;
   const concrete: PatternMatch[] = [];
   const vague = findVagueTerms(text).map((match) => ({
@@ -125,9 +143,14 @@ export function inspectSpanRules(span: Span): SpanRules {
   }));
   if (injection.test(text)) return { concrete, vague };
 
-  function addPattern(slot: Slot, start: number, end: number) {
+  function addPattern(
+    slot: Slot,
+    start: number,
+    end: number,
+    date?: PatternMatch["date"],
+  ) {
     if (hasAssertedContext(text, start, end))
-      concrete.push({ slot, start, end });
+      concrete.push({ slot, start, end, ...(date ? { date } : {}) });
   }
 
   for (const [slot, expressions] of patternEntries) {
@@ -140,13 +163,23 @@ export function inspectSpanRules(span: Span): SpanRules {
 
   if (deadlineContext.test(text)) {
     for (const date of strictDates.parse(text, dateReference)) {
+      const start = span.normalizedStart + date.index;
+      const month = date.start.get("month");
+      const day = date.start.get("day");
       if (
         !date.end &&
+        month !== null &&
+        day !== null &&
         date.start.isCertain("month") &&
         date.start.isCertain("day") &&
-        explicitCalendarDate(date.text)
+        explicitCalendarDate(date.text) &&
+        !isIllustrativeDate(start, start + date.text.length)
       ) {
-        addPattern("deadline", date.index, date.index + date.text.length);
+        addPattern("deadline", date.index, date.index + date.text.length, {
+          month,
+          day,
+          year: date.start.isCertain("year") ? date.start.get("year") : null,
+        });
       }
     }
   }

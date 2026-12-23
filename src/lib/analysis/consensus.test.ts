@@ -175,6 +175,62 @@ describe("grounded rules and review", () => {
     ).toEqual(["confirmed", "confirmed"]);
   });
 
+  it("keeps independent features, named pages and different count units confirmed", () => {
+    const raw =
+      "Add a contact form. Add file uploads. Include a home page. Build 5 pages. Build 10 screens.";
+    const inspection = inspectRequest(raw);
+    const { items } = checkAll(inspection, [
+      proposed(inspection, "features", "contact form"),
+      proposed(inspection, "features", "file uploads"),
+      proposed(inspection, "pages_screens", "home page"),
+      proposed(inspection, "pages_screens", "5 pages"),
+      proposed(inspection, "pages_screens", "10 screens"),
+    ]);
+    expect(
+      items
+        .filter(({ label }) => label === "confirmed")
+        .map(({ quote }) => quote),
+    ).toEqual([
+      "contact form",
+      "file uploads",
+      "home page",
+      "5 pages",
+      "10 screens",
+    ]);
+  });
+
+  it("keeps equivalent dates and dates for different milestones confirmed", () => {
+    const inspection = inspectRequest(
+      "Launch by March 15. Launch deadline 15 March 2027. Deliver by March 10.",
+    );
+    const { items } = checkAll(inspection, [
+      proposed(inspection, "deadline", "March 15"),
+      proposed(inspection, "deadline", "15 March 2027"),
+      proposed(inspection, "deadline", "March 10"),
+    ]);
+    expect(
+      items
+        .filter(({ label }) => label === "confirmed")
+        .map(({ quote }) => quote),
+    ).toEqual(["March 15", "15 March 2027", "March 10"]);
+  });
+
+  it("links different dates for the same milestone as a conflict", () => {
+    const inspection = inspectRequest(
+      "Launch by March 15. Launch deadline 16 March.",
+    );
+    const { items } = checkAll(inspection, [
+      proposed(inspection, "deadline", "March 15"),
+      proposed(inspection, "deadline", "16 March"),
+    ]);
+    const deadlines = items.filter(({ slot }) => slot === "deadline");
+    expect(deadlines).toHaveLength(2);
+    expect(deadlines.map(({ label, reason }) => ({ label, reason }))).toEqual([
+      { label: "unclear", reason: `conflicts with item ${deadlines[1].id}` },
+      { label: "unclear", reason: `conflicts with item ${deadlines[0].id}` },
+    ]);
+  });
+
   it("demotes both counts when the model truncates the opposing value range", () => {
     const raw = "Build 5 pages. Build 15 pages.";
     const inspection = inspectRequest(raw);
@@ -277,6 +333,35 @@ describe("grounded rules and review", () => {
         proposed(inspection, slot, value),
       ]);
       expect(items.find((item) => item.quote === value)?.label).toBe("unclear");
+    },
+  );
+
+  it.each([
+    "Launch by [Insert Date, e.g., February 20].",
+    "Send assets by [Insert Date,\n e.g., February 20].",
+    "As an example, launch by February 20.",
+  ])(
+    "keeps the illustrative deadline Unclear with a raw quote: %s",
+    (example) => {
+      const raw = `${example} Final launch by March 15.`;
+      const inspection = inspectRequest(raw);
+      const { items } = checkAll(inspection, [
+        proposed(inspection, "deadline", "February 20"),
+        proposed(inspection, "deadline", "March 15"),
+      ]);
+      const placeholder = items.find(({ quote }) => quote === "February 20");
+      expect(placeholder).toMatchObject({
+        label: "unclear",
+        verdicts: { rules: "no-pattern" },
+      });
+      expect(raw.slice(placeholder?.start ?? 0, placeholder?.end ?? 0)).toBe(
+        "February 20",
+      );
+      expect(
+        items
+          .filter(({ label }) => label === "confirmed")
+          .map(({ quote }) => quote),
+      ).toEqual(["March 15"]);
     },
   );
 
