@@ -198,6 +198,70 @@ export function resolveConflicts(items: readonly Item[]): Item[] {
   });
 }
 
+function resolvePageCountConflicts(
+  inspection: Inspection,
+  items: readonly Item[],
+): Item[] {
+  // Use existing asserted rule matches, not model ranges, to discover opposing
+  // counts. This can only demote evidence; it never repairs or confirms a range.
+  const evidence = inspection.spans.flatMap((span) =>
+    (inspection.rules.get(span.id)?.concrete ?? []).flatMap((hit) => {
+      if (hit.slot !== "pages_screens") return [];
+      const text = span.text.slice(hit.start, hit.end);
+      if (!/^\d+[ -]+(?:pages?|screens?)$/iu.test(text)) return [];
+      const raw = getRawSpanValue(inspection.request, span, hit.start, hit.end);
+      if (!raw) return [];
+      const matches = items.filter(
+        (candidate) =>
+          candidate.slot === hit.slot &&
+          candidate.spanId === span.id &&
+          candidate.start !== null &&
+          candidate.end !== null &&
+          candidate.start < raw.end &&
+          raw.start < candidate.end,
+      );
+      const source: Item = {
+        id: `count-${span.id}-${hit.start}`,
+        slot: hit.slot,
+        spanId: span.id,
+        ...raw,
+        value: raw.quote,
+        label: "unclear",
+        reason: "The count needs confirmation.",
+        verdicts: {
+          extractor: "not-run",
+          checker: "not-run",
+          rules: "concrete",
+        },
+      };
+      return (matches.length ? matches : [source]).map((item) => ({
+        item,
+        value: canonicalValue({ ...item, value: text }),
+      }));
+    }),
+  );
+  if (!evidence.some(({ item }) => item.label === "confirmed"))
+    return [...items];
+  if (new Set(evidence.map(({ value }) => value)).size < 2) return [...items];
+
+  const conflicts = new Map<string, Item>();
+  for (const entry of evidence) {
+    const other = evidence.find((candidate) => candidate.value !== entry.value);
+    if (other)
+      conflicts.set(entry.item.id, {
+        ...entry.item,
+        label: "unclear",
+        reason: `conflicts with item ${other.item.id}`,
+      });
+  }
+  return [
+    ...items.map((item) => conflicts.get(item.id) ?? item),
+    ...[...conflicts.values()].filter(
+      (item) => !items.some((existing) => existing.id === item.id),
+    ),
+  ];
+}
+
 export function computeMissing(items: readonly Item[]): Item[] {
   const present = new Set(
     items.filter((item) => item.label !== "missing").map((item) => item.slot),
@@ -252,25 +316,28 @@ export function assembleReview(
   checkerMode: CheckerMode = "required",
 ) {
   const items = resolveConflicts(
-    candidates.map(
-      ({ id, slot, spanId, start, end, quote, value, extractor, rules }) => {
-        const checker =
-          checkerMode === "off"
-            ? "not-run"
-            : (checkerVerdicts.get(id) ?? "not-run");
-        const verdicts = { extractor, checker, rules };
-        return {
-          id,
-          slot,
-          spanId,
-          start,
-          end,
-          quote,
-          value,
-          verdicts,
-          ...decideConsensus(verdicts, checkerMode),
-        };
-      },
+    resolvePageCountConflicts(
+      inspection,
+      candidates.map(
+        ({ id, slot, spanId, start, end, quote, value, extractor, rules }) => {
+          const checker =
+            checkerMode === "off"
+              ? "not-run"
+              : (checkerVerdicts.get(id) ?? "not-run");
+          const verdicts = { extractor, checker, rules };
+          return {
+            id,
+            slot,
+            spanId,
+            start,
+            end,
+            quote,
+            value,
+            verdicts,
+            ...decideConsensus(verdicts, checkerMode),
+          };
+        },
+      ),
     ),
   );
   // Vague modifiers are review flags. They do not fill their associated slots.
