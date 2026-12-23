@@ -210,6 +210,11 @@ export default function BriefReady() {
       </header>
 
       <main className="frame main-content">
+        <p className="sr-only" role="status">
+          {review
+            ? `Analysis ready. ${review.items.filter(({ label }) => label === "confirmed").length} confirmed items.`
+            : ""}
+        </p>
         <div className="intro">
           <h1>Turn a request into a brief</h1>
           <p>

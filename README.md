@@ -29,10 +29,14 @@ The server startup check requires the key and model variables. Keep both local e
 | --- | --- | --- |
 | Lint | `npm run lint` | Passed |
 | TypeScript | `npm run typecheck` | Passed |
-| Unit and route tests | `npm test` | 178 passed |
+| Unit and route tests | `npm test` | 180 passed |
 | Adversarial requests | `npm test -- src/lib/analysis/adversarial.test.ts` | 30 of 30 passed (100%) |
 | Production build | `npm run build` | Passed |
-| Chromium smoke test | `npm run test:e2e` | 1 passed |
+| Chromium verification | `npm run test:e2e` | 25 passed in development and production |
+
+Coverage is 89.54% statements, 81.78% branches, 88.05% functions, and 91% lines. The adapter is included in coverage, including a real ten-second abort test with a fake SDK transport. Axe reported zero violations for empty, results, malformed-response fallback, and limited-mode states in both themes.
+
+Run the opt-in live extraction check in PowerShell with `$env:LIVE_LLM = '1'; npm run test:live`. It sends only the built-in fake request. The observed live test failed with Google HTTP 503. This failure is separate from the deterministic test results.
 
 Install the smoke test browser with `npx playwright install --with-deps chromium`. The adversarial tests and browser smoke use deterministic provider fixtures. They exercise prompt-injection handling, conflicts, offsets, redaction, timeouts, and review behavior without calling Google. The Chromium test also checks keyboard tabs, quote focus, clipboard output, text and control contrast in both themes, and layout at 320px.
 

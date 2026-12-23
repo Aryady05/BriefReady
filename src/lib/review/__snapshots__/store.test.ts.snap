@@ -1,0 +1,219 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`review reducer and selectors > snapshots agreement across fresh, edited, undone, reset, and re-analyzed states 1`] = `
+{
+  "edited": {
+    "answeredQuestions": [
+      "deadline",
+    ],
+    "brief": [
+      {
+        "differsFromClient": false,
+        "field": {
+          "itemIds": [
+            "I1",
+          ],
+          "origin": "confirmed",
+          "text": "15 pages",
+        },
+        "slot": "pages_screens",
+      },
+      {
+        "differsFromClient": false,
+        "field": {
+          "itemIds": [],
+          "origin": "user-edited",
+          "text": "21 July",
+        },
+        "slot": "deadline",
+      },
+    ],
+    "checklist": [
+      {
+        "differsFromClient": false,
+        "field": {
+          "itemIds": [
+            "I1",
+          ],
+          "origin": "confirmed",
+          "text": "15 pages",
+        },
+        "slot": "pages_screens",
+      },
+      {
+        "differsFromClient": false,
+        "field": {
+          "itemIds": [],
+          "origin": "user-edited",
+          "text": "21 July",
+        },
+        "slot": "deadline",
+      },
+    ],
+    "openQuestions": [
+      "features",
+    ],
+  },
+  "fresh": {
+    "answeredQuestions": [],
+    "brief": [
+      {
+        "differsFromClient": false,
+        "field": {
+          "itemIds": [
+            "I1",
+          ],
+          "origin": "confirmed",
+          "text": "15 pages",
+        },
+        "slot": "pages_screens",
+      },
+      {
+        "differsFromClient": false,
+        "field": {
+          "itemIds": [],
+          "origin": "tbc",
+          "text": "To be confirmed",
+        },
+        "slot": "deadline",
+      },
+    ],
+    "checklist": [
+      {
+        "differsFromClient": false,
+        "field": {
+          "itemIds": [
+            "I1",
+          ],
+          "origin": "confirmed",
+          "text": "15 pages",
+        },
+        "slot": "pages_screens",
+      },
+    ],
+    "openQuestions": [
+      "deadline",
+      "features",
+    ],
+  },
+  "reanalyzed": {
+    "answeredQuestions": [
+      "deadline",
+    ],
+    "brief": [
+      {
+        "differsFromClient": false,
+        "field": {
+          "itemIds": [
+            "I1",
+          ],
+          "origin": "confirmed",
+          "text": "5 pages",
+        },
+        "slot": "pages_screens",
+      },
+      {
+        "differsFromClient": false,
+        "field": {
+          "itemIds": [],
+          "origin": "user-edited",
+          "text": "21 July",
+        },
+        "slot": "deadline",
+      },
+    ],
+    "checklist": [
+      {
+        "differsFromClient": false,
+        "field": {
+          "itemIds": [
+            "I1",
+          ],
+          "origin": "confirmed",
+          "text": "5 pages",
+        },
+        "slot": "pages_screens",
+      },
+      {
+        "differsFromClient": false,
+        "field": {
+          "itemIds": [],
+          "origin": "user-edited",
+          "text": "21 July",
+        },
+        "slot": "deadline",
+      },
+    ],
+    "openQuestions": [
+      "features",
+    ],
+  },
+  "reset": {
+    "answeredQuestions": [],
+    "brief": [
+      {
+        "differsFromClient": false,
+        "field": {
+          "itemIds": [],
+          "origin": "tbc",
+          "text": "To be confirmed",
+        },
+        "slot": "pages_screens",
+      },
+      {
+        "differsFromClient": false,
+        "field": {
+          "itemIds": [],
+          "origin": "tbc",
+          "text": "To be confirmed",
+        },
+        "slot": "deadline",
+      },
+    ],
+    "checklist": [],
+    "openQuestions": [],
+  },
+  "undone": {
+    "answeredQuestions": [],
+    "brief": [
+      {
+        "differsFromClient": false,
+        "field": {
+          "itemIds": [
+            "I1",
+          ],
+          "origin": "confirmed",
+          "text": "15 pages",
+        },
+        "slot": "pages_screens",
+      },
+      {
+        "differsFromClient": false,
+        "field": {
+          "itemIds": [],
+          "origin": "tbc",
+          "text": "To be confirmed",
+        },
+        "slot": "deadline",
+      },
+    ],
+    "checklist": [
+      {
+        "differsFromClient": false,
+        "field": {
+          "itemIds": [
+            "I1",
+          ],
+          "origin": "confirmed",
+          "text": "15 pages",
+        },
+        "slot": "pages_screens",
+      },
+    ],
+    "openQuestions": [
+      "deadline",
+      "features",
+    ],
+  },
+}
+`;

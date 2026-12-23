@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:live": "vitest run --config vitest.live.config.mts",
     "licenses": "license-checker --markdown"
   },
   "dependencies": {
@@ -22,6 +23,7 @@
     "zod-to-json-schema": "3.25.2"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@tailwindcss/turbopack": "4.3.3",
     "@testing-library/jest-dom": "8.0.0",
     "@testing-library/react": "16.3.3",

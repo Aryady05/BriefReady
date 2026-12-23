@@ -52,6 +52,55 @@ function analysedState(): ReviewState {
 }
 
 describe("review reducer and selectors", () => {
+  it("snapshots agreement across fresh, edited, undone, reset, and re-analyzed states", () => {
+    const fresh = analysedState();
+    const edited = reviewReducer(fresh, {
+      type: "edit-field",
+      slot: "deadline",
+      text: "21 July",
+    });
+    const undone = reviewReducer(edited, {
+      type: "undo-field",
+      slot: "deadline",
+    });
+    const reset = reviewReducer(edited, { type: "reset" });
+    const replacement = exampleReview("Build 5 pages");
+    const pending = reviewReducer(
+      reviewReducer(edited, { type: "set-draft", text: replacement.raw }),
+      { type: "receive-review", review: replacement },
+    );
+    const reanalyzed = reviewReducer(pending, { type: "accept-review" });
+    const views = Object.fromEntries(
+      Object.entries({ fresh, edited, undone, reset, reanalyzed }).map(
+        ([name, state]) => {
+          const brief = selectBrief(state);
+          const checklist = selectChecklist(state);
+          expect(checklist).toEqual(
+            brief.filter(({ field }) => field.origin !== "tbc"),
+          );
+          const questions = selectQuestions(state);
+          for (const question of questions.answered) {
+            expect(
+              brief.find(({ slot }) => slot === question.slot)?.field.origin,
+            ).toBe("user-edited");
+          }
+          return [
+            name,
+            {
+              brief: brief.filter(
+                ({ slot }) => slot === "pages_screens" || slot === "deadline",
+              ),
+              checklist,
+              openQuestions: questions.open.map(({ id }) => id),
+              answeredQuestions: questions.answered.map(({ id }) => id),
+            },
+          ];
+        },
+      ),
+    );
+    expect(views).toMatchSnapshot();
+  });
+
   it("keeps source IDs on an edited confirmed field", () => {
     const state = reviewReducer(analysedState(), {
       type: "edit-field",

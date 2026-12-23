@@ -9,7 +9,7 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
-    exclude: [...configDefaults.exclude, "e2e/**"],
+    exclude: [...configDefaults.exclude, "e2e/**", "scripts/live/**"],
     alias: {
       "server-only": fileURLToPath(
         import.meta.resolve("next/dist/compiled/server-only/empty.js"),

@@ -8,16 +8,19 @@ The model returns structured slot and offset data. BriefReady derives quotes fro
 
 ## AI-assisted work
 
+The vendored UX Pilot ui-design skill is unmodified local tooling. UX Pilot canvas access was unavailable during implementation. The canvas is reserved for design comparison using fake content only. Playwright CLI and @axe-core/playwright support browser and accessibility verification. Caveman controls the coding assistant's response style.
+
 An AI coding assistant helped implement normalization and segmentation, redaction, local rules, Gemini integration, state and export logic, the review interface, automated tests, and documentation. The release checks and their results are recorded in [README.md](README.md).
 
 ## Dependency licenses
 
-This inventory covers 634 package versions. It combines the installed dependencies reported by `license-checker` with lockfile metadata for platform-specific and other optional packages. The packages contain their license notices.
+This inventory covers 635 package versions. It combines the installed dependencies reported by `license-checker` with lockfile metadata for platform-specific and other optional packages. The packages contain their license notices.
 
 | Package | Version | License |
 | --- | --- | --- |
 | @adobe/css-tools | 4.5.0 | MIT |
 | @alloc/quick-lru | 5.3.0 | MIT |
+| @axe-core/playwright | 4.14.1 | MPL-2.0 |
 | @babel/code-frame | 7.29.20 | MIT |
 | @babel/compat-data | 7.29.17 | MIT |
 | @babel/core | 7.29.21 | MIT |
@@ -37,8 +40,8 @@ This inventory covers 634 package versions. It combines the installed dependenci
 | @babel/types | 7.29.20 | MIT |
 | @bcoe/v8-coverage | 1.0.2 | MIT |
 | @emnapi/runtime | 1.11.3 | MIT |
-| @eslint-community/eslint-utils | 4.9.1 | MIT |
 | @eslint-community/eslint-utils | 4.10.1 | MIT |
+| @eslint-community/eslint-utils | 4.9.1 | MIT |
 | @eslint-community/regexpp | 4.12.4 | MIT |
 | @eslint/config-array | 0.21.2 | Apache-2.0 |
 | @eslint/config-helpers | 0.4.2 | Apache-2.0 |
@@ -420,8 +423,8 @@ This inventory covers 634 package versions. It combines the installed dependenci
 | isexe | 2.0.0 | ISC |
 | iterator.prototype | 1.1.5 | MIT |
 | jiti | 2.7.0 | MIT |
-| js-tokens | 4.0.0 | MIT |
 | js-tokens | 10.0.3 | MIT |
+| js-tokens | 4.0.0 | MIT |
 | js-yaml | 4.3.3 | MIT |
 | jsdom | 31.3.0 | MIT |
 | jsesc | 3.1.0 | MIT |
@@ -468,8 +471,8 @@ This inventory covers 634 package versions. It combines the installed dependenci
 | lodash.merge | 4.6.2 | MIT |
 | long | 5.3.2 | Apache-2.0 |
 | loose-envify | 1.4.0 | MIT |
-| lru-cache | 5.1.1 | ISC |
 | lru-cache | 11.6.6 | BlueOak-1.0.0 |
+| lru-cache | 5.1.1 | ISC |
 | lz-string | 1.5.0 | MIT |
 | magic-string | 0.30.21 | MIT |
 | magic-string | 1.5.2 | MIT |
@@ -478,8 +481,8 @@ This inventory covers 634 package versions. It combines the installed dependenci
 | merge2 | 1.4.1 | MIT |
 | micromatch | 4.0.8 | MIT |
 | min-indent | 1.0.1 | MIT |
-| minimatch | 3.1.5 | ISC |
 | minimatch | 11.0.21 | BlueOak-1.0.0 |
+| minimatch | 3.1.5 | ISC |
 | minimist | 1.2.8 | MIT |
 | mkdirp | 0.5.6 | MIT |
 | ms | 2.1.3 | MIT |
