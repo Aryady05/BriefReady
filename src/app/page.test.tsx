@@ -9,14 +9,18 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import Home from "./page";
-import { EXAMPLE_REQUEST, SHOPIFY_EXAMPLE_REQUEST } from "@/lib/review/example";
+import {
+  EXAMPLE_REQUEST,
+  MOBILE_UI_EXAMPLE_REQUEST,
+  SHOPIFY_EXAMPLE_REQUEST,
+} from "@/lib/review/example";
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
 
-it("loads either built-in example without invoking analysis", () => {
+it("loads each built-in example without invoking analysis", () => {
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
   render(<Home />);
@@ -27,6 +31,10 @@ it("loads either built-in example without invoking analysis", () => {
   expect(input).toHaveValue("");
   fireEvent.click(loadExample);
   expect(input).toHaveValue(SHOPIFY_EXAMPLE_REQUEST);
+  fireEvent.change(choice, { target: { value: "mobile-ui" } });
+  expect(input).toHaveValue(SHOPIFY_EXAMPLE_REQUEST);
+  fireEvent.click(loadExample);
+  expect(input).toHaveValue(MOBILE_UI_EXAMPLE_REQUEST);
   fireEvent.change(choice, { target: { value: "vague" } });
   fireEvent.click(loadExample);
   expect(input).toHaveValue(EXAMPLE_REQUEST);

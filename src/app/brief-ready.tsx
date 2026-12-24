@@ -10,7 +10,7 @@ import {
 import { analyzeRequest, type BatchStatus } from "@/lib/analysis/client";
 import type { Item } from "@/lib/analysis/schemas";
 import { SLOT_LABELS } from "@/lib/analysis/slots";
-import { EXAMPLE_REQUEST, SHOPIFY_EXAMPLE_REQUEST } from "@/lib/review/example";
+import { REQUEST_EXAMPLES } from "@/lib/review/example";
 import { PROVIDER_NOTICE } from "@/lib/llm-notice";
 import {
   formatCopy,
@@ -49,8 +49,8 @@ export default function BriefReady() {
   const [state, dispatch] = useReducer(reviewReducer, initialReviewState);
   const [tab, setTab] = useState<Tab>("review");
   const [editingRequest, setEditingRequest] = useState(true);
-  const [exampleChoice, setExampleChoice] = useState<"vague" | "shopify">(
-    "vague",
+  const [exampleChoice, setExampleChoice] = useState<string>(
+    REQUEST_EXAMPLES[0].id,
   );
   const [activeIds, setActiveIds] = useState<string[]>([]);
   const [format, setFormat] = useState<CopyFormat>("text");
@@ -139,10 +139,11 @@ export default function BriefReady() {
   }
 
   function tryExample() {
+    const example = REQUEST_EXAMPLES.find(({ id }) => id === exampleChoice);
+    if (!example) return;
     dispatch({
       type: "set-draft",
-      text:
-        exampleChoice === "shopify" ? SHOPIFY_EXAMPLE_REQUEST : EXAMPLE_REQUEST,
+      text: example.text,
     });
     setEditingRequest(true);
     setError("");
@@ -155,7 +156,7 @@ export default function BriefReady() {
     setProgress(null);
     dispatch({ type: "reset" });
     chooseTab("review");
-    setExampleChoice("vague");
+    setExampleChoice(REQUEST_EXAMPLES[0].id);
     setEditingRequest(true);
     setActiveIds([]);
     setError("");
@@ -252,16 +253,15 @@ export default function BriefReady() {
                   id="request-example"
                   value={exampleChoice}
                   onChange={(event) =>
-                    setExampleChoice(
-                      event.currentTarget.value === "shopify"
-                        ? "shopify"
-                        : "vague",
-                    )
+                    setExampleChoice(event.currentTarget.value)
                   }
                   disabled={progress !== null}
                 >
-                  <option value="vague">Vague website</option>
-                  <option value="shopify">Shopify skincare store</option>
+                  {REQUEST_EXAMPLES.map(({ id, label }) => (
+                    <option key={id} value={id}>
+                      {label}
+                    </option>
+                  ))}
                 </select>
                 <button
                   type="button"

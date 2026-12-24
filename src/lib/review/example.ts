@@ -23,3 +23,33 @@ Best regards,
 Founder, Verdant Skin Co.
 Email: ananya@example.com
 Mobile: +1 (202) 555-0147`;
+
+export const MOBILE_UI_EXAMPLE_REQUEST = `Hi, I’m looking for a freelance UI/UX designer to design the mobile app interface (iOS and Android) for our upcoming habit-tracking and mindfulness app, with all final screens due by May 10.
+
+**Scope & Deliverables:**
+
+- **Screen Count:** Approximately 18–22 core screens, including Onboarding, Sign-Up/Login, Daily Habit Dashboard, Mood Tracker, Guided Audio Player, Progress Analytics, and User Profile/Settings.
+- **Design System:** A clean, scalable component library in Figma (buttons, cards, icons, typography scale, and both Light and Dark mode color tokens).
+- **Prototype:** A clickable, interactive Figma prototype ready for user testing and developer handoff.
+
+**Design Style & References:**
+
+- We want a calm, intuitive, and distraction-free interface with soft rounded cards, gentle pastel accents, and clear visual progress indicators—similar in feel to Headspace and Notion.
+- We already have our app name, logo, and rough wireframes/user flow mapped out in FigJam, which I can share immediately upon starting.
+
+**Budget & Timeline:**
+Our budget is between ₹65,000 and ₹85,000 ($800–$1,000), and we’d like to review initial wireframes/moodboards within the first week, followed by two rounds of feedback on the high-fidelity screens. Please share your Figma portfolio, relevant mobile app case studies, and your availability.`;
+
+export const REQUEST_EXAMPLES = [
+  { id: "vague", label: "Vague website", text: EXAMPLE_REQUEST },
+  {
+    id: "shopify",
+    label: "Shopify skincare store",
+    text: SHOPIFY_EXAMPLE_REQUEST,
+  },
+  {
+    id: "mobile-ui",
+    label: "Mobile app UI/UX",
+    text: MOBILE_UI_EXAMPLE_REQUEST,
+  },
+] as const;
