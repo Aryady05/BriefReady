@@ -4,6 +4,8 @@ BriefReady turns one informal client request into an editable project brief, del
 
 [Open BriefReady on Vercel](https://briefready-gamma-three.vercel.app)
 
+[Round 3 product report](BriefReady-Round-3.pdf) · [Submission details](docs/round-3-submission.md)
+
 ## Run locally
 
 Use Node.js 24.15 or newer and npm.
@@ -90,10 +92,14 @@ The earlier [QA deployment](https://vercel.com/astro-byte1/briefready/71W865sVay
 
 Vercel reported the same four build warning lines as the initial Groq deployment, two about the open Node engine range and two about npm's host-provided `cache-dir` option. The local production build emitted no warnings.
 
+### Round 3 verification (29 December 2026)
+
+The [Round 3 deployment](https://vercel.com/astro-byte1/briefready/HuC3SzKZm9VyGVxM2wqguSQ1mjbw) serves app revision `767a7334dc4e83175feec268d4a373cf5b653f9a`. All 29 browser tests passed against the local production build and the public site, including the new refresh regression. Axe found zero violations in all ten state and theme combinations. Both synthetic live analysis checks passed against the public site. A fresh public clone passed `npm ci` and the development refresh smoke test with fixture credentials. `npm audit --omit=dev` reported zero vulnerabilities and the production artifact and tracked-source scan found zero configured provider key matches.
+
 ## Groq behavior
 
 - Role models and the fallback list come exclusively from `LLM_MODEL`, `LLM_MODEL_CHECKER`, and `LLM_FALLBACK_MODELS`. The list must contain exactly the two distinct role models. Each role falls back only to the other model.
-- One successful batch uses one extractor request and one batched checker request when extracted items exist and checking is enabled. The checker depends on extraction, so these requests are sequential. Long input uses 15-span batches. Logs and response headers report HTTP calls, answered models, and fallback use per batch.
+- One successful batch uses one extractor request and one batched checker request when extracted items exist and checking is enabled. The checker depends on extraction, so these requests are sequential. Long input uses the same payload and span limits described in Architecture. Logs and response headers report HTTP calls, answered models, and fallback use per batch.
 - Retry only transient burst 429, 502, 503, 504, and timeouts, with at most two retries. Backoff is approximately 500ms and 1500ms with jitter. `Retry-After` is respected within the overall deadline. Schema failures and HTTP 400, 401, 402, 403, or recognized daily/credit quota exhaustion are not retried. Model fallback is selected explicitly on a retry, avoiding automatic router fallback on non-retryable errors.
 - Requests use Groq strict `json_schema` output. OpenRouter-only provider preferences and response-healing plugins are omitted. Zod still validates every response. Enable Global ZDR in Groq Data Controls before sending client text; this is an account setting, not a request parameter.
 - Temperature is 0.1 for both models to reduce sampling variation. `reasoning_effort: "low"` reduces reasoning work; `include_reasoning: false` omits it from responses but does not eliminate reasoning token usage. Output, including reasoning, is capped at 2,048 tokens for short extractor batches, 3,072 for batches over six spans or 400 characters, and 1,536 for checking. The token budget reserves the relevant cap before each call. Truncation or invalid output fails safely without automatic schema retries. See [Groq reasoning controls](https://console.groq.com/docs/reasoning).
