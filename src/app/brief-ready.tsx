@@ -32,6 +32,7 @@ import {
   FieldsPanel,
   QuestionsPanel,
   ReviewPanel,
+  type ReviewFilter,
 } from "./review-panels";
 
 const tabs = ["review", "brief", "checklist", "questions"] as const;
@@ -48,6 +49,7 @@ const focus = (id: string) =>
 export default function BriefReady() {
   const [state, dispatch] = useReducer(reviewReducer, initialReviewState);
   const [tab, setTab] = useState<Tab>("review");
+  const [reviewFilter, setReviewFilter] = useState<ReviewFilter>("all");
   const [editingRequest, setEditingRequest] = useState(true);
   const [exampleChoice, setExampleChoice] = useState<string>(
     REQUEST_EXAMPLES[0].id,
@@ -155,6 +157,7 @@ export default function BriefReady() {
     requestRef.current = null;
     setProgress(null);
     dispatch({ type: "reset" });
+    setReviewFilter("all");
     chooseTab("review");
     setExampleChoice(REQUEST_EXAMPLES[0].id);
     setEditingRequest(true);
@@ -450,6 +453,7 @@ export default function BriefReady() {
                     className="button primary"
                     onClick={() => {
                       dispatch({ type: "accept-review" });
+                      setReviewFilter("all");
                       focus(`tab-${tab}`);
                     }}
                   >
@@ -530,6 +534,8 @@ export default function BriefReady() {
                         items={review.items}
                         onQuote={goToBrief}
                         missingFirst={review.details?.shortRequest}
+                        filter={reviewFilter}
+                        onFilter={setReviewFilter}
                       />
                     </>
                   ) : (

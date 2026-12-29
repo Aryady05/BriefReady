@@ -482,6 +482,23 @@
     text-align: center;
     font-weight: 760;
   }
+
+  .status-filter {
+    min-height: 32px;
+    border: 1px solid transparent;
+    cursor: pointer;
+  }
+  .status-filter:hover,
+  .status-filter[aria-pressed="true"] {
+    border-color: currentColor;
+  }
+  .status-filter[aria-pressed="true"] {
+    box-shadow: inset 0 0 0 1px currentColor;
+  }
+  .status-all {
+    color: var(--text);
+    background: var(--inset);
+  }
   .status-confirmed {
     color: var(--approved);
     background: var(--approved-bg);

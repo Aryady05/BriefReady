@@ -239,6 +239,76 @@ test("double submits and reset do not publish stale results", async ({
   await expect(page.locator(".source-text")).toHaveText("A fresh message");
 });
 
+test("review filters keep totals, quote links, and draft edits at mobile width", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  let submissions = 0;
+  await page.route("**/api/analyze", async (route) => {
+    submissions++;
+    const { spans } = route.request().postDataJSON() as { spans: ModelSpan[] };
+    const items = spans.some(({ text }) => text.includes("15 pages"))
+      ? [extraction(spans, "pages_screens", "15 pages")]
+      : [];
+    await route.fulfill({ json: { checkerMode: "required", items } });
+  });
+  await page.goto("/");
+  await analyze(page, "Build 15 pages. Make it modern.");
+  const review = page.getByRole("tabpanel", { name: "Review" });
+  const filters = review.getByRole("group", { name: "Review status" });
+  const all = filters.getByRole("button", { name: /^All \d+$/ });
+  const confirmed = filters.getByRole("button", { name: /^1 Confirmed$/ });
+  const missing = filters.getByRole("button", { name: /Missing$/ });
+  const unclear = filters.getByRole("button", { name: /Unclear$/ });
+  const rows = review.locator(".review-item");
+  await expect(all).toHaveAttribute("aria-pressed", "true");
+  const totals = await filters.getByRole("button").allTextContents();
+  const rowCount = await rows.count();
+
+  await missing.focus();
+  await page.keyboard.press("Space");
+  await expect(missing).toBeFocused();
+  await expect(missing).toHaveAttribute("aria-pressed", "true");
+  await expect(rows.first().locator(".status-missing")).toHaveText(/Missing$/);
+  await expect(rows.locator(".status:not(.status-missing)")).toHaveCount(0);
+  await expect(confirmed).toHaveAttribute("aria-pressed", "false");
+
+  await unclear.click();
+  await expect(rows.first()).toContainText("modern");
+  await expect(rows.locator(".status:not(.status-unclear)")).toHaveCount(0);
+  expect(await filters.getByRole("button").allTextContents()).toEqual(totals);
+
+  await confirmed.click();
+  await expect(rows).toHaveCount(1);
+  await review.getByRole("button", { name: "15 pages" }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Pages and screens" }),
+  ).toBeFocused();
+  await page.getByRole("textbox", { name: "Deadline" }).fill("21 July");
+  await page.getByRole("tab", { name: "Review" }).click();
+  await expect(confirmed).toHaveAttribute("aria-pressed", "true");
+  await all.click();
+  await expect(rows).toHaveCount(rowCount);
+  await page.getByRole("tab", { name: "Brief" }).click();
+  await expect(page.getByRole("textbox", { name: "Deadline" })).toHaveValue(
+    "21 July",
+  );
+  expect(submissions).toBe(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    375,
+  );
+
+  await page.getByRole("button", { name: "Reset", exact: true }).click();
+  await analyze(page, "Build a modern website quickly");
+  await expect(all).toHaveAttribute("aria-pressed", "true");
+  await filters.getByRole("button", { name: "0 Confirmed" }).click();
+  await expect(review.getByRole("status")).toHaveText("No Confirmed items.");
+  await expect(rows).toHaveCount(0);
+  await all.click();
+  await expect(rows.first()).toBeVisible();
+  expect(submissions).toBe(2);
+});
+
 test("refresh clears the draft without resubmitting it", async ({ page }) => {
   let submissions = 0;
   await page.route("**/api/analyze", async (route) => {

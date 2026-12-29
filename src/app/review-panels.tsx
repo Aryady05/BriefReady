@@ -15,6 +15,8 @@ const labels = {
   missing: { text: "Missing", icon: "−" },
 } satisfies Record<Item["label"], { text: string; icon: string }>;
 
+export type ReviewFilter = "all" | Item["label"];
+
 const verdictLabels = {
   confirmed: "Confirmed",
   unclear: "Unclear",
@@ -69,52 +71,86 @@ export function ReviewPanel({
   items,
   onQuote,
   missingFirst,
+  filter,
+  onFilter,
 }: {
   items: readonly Item[];
   onQuote: (item: Item) => void;
   missingFirst?: boolean;
+  filter: ReviewFilter;
+  onFilter: (filter: ReviewFilter) => void;
 }) {
   const ordered: Item["label"][] = missingFirst
     ? ["missing", "unclear", "confirmed"]
     : ["confirmed", "unclear", "missing"];
+  const groups = ordered.map((status) => ({
+    status,
+    entries: items.filter(({ label }) => label === status),
+  }));
+  const visibleItems = groups
+    .filter(({ status }) => filter === "all" || filter === status)
+    .flatMap(({ entries }) => entries);
   return (
     <>
       <div className="review-summary" role="group" aria-label="Review status">
-        {ordered.map((status) => (
-          <span key={status} className={`status status-${status}`}>
+        <button
+          type="button"
+          className="status status-filter status-all"
+          aria-pressed={filter === "all"}
+          onClick={() => onFilter("all")}
+        >
+          All {items.length}
+        </button>
+        {groups.map(({ status, entries }) => (
+          <button
+            key={status}
+            type="button"
+            className={`status status-filter status-${status}`}
+            aria-pressed={filter === status}
+            onClick={() => onFilter(status)}
+          >
             <span aria-hidden="true">{labels[status].icon}</span>
-            {items.filter(({ label }) => label === status).length}{" "}
-            {labels[status].text}
-          </span>
+            {entries.length} {labels[status].text}
+          </button>
         ))}
       </div>
-      <ul className="review-list">
-        {ordered.flatMap((status) =>
-          items
-            .filter(({ label }) => label === status)
-            .map((item) => (
-              <li className="review-item" key={item.id}>
-                <h3>{SLOT_LABELS[item.slot]}</h3>
-                <span className={`status status-${item.label}`}>
-                  <span aria-hidden="true">{labels[item.label].icon}</span>
-                  {labels[item.label].text}
-                </span>
-                {item.quote !== null && (
-                  <div className="review-evidence">
-                    <button
-                      type="button"
-                      className="quote-button"
-                      onClick={() => onQuote(item)}
-                    >
-                      {item.quote}
-                    </button>
-                  </div>
-                )}
-                <WhyLabel item={item} />
-              </li>
-            )),
-        )}
-      </ul>
+      <p
+        className={
+          visibleItems.length ? "sr-only" : "analysis-note review-note"
+        }
+        role="status"
+      >
+        {visibleItems.length
+          ? `Showing ${visibleItems.length} of ${items.length} review items.`
+          : filter === "all"
+            ? "No review items."
+            : `No ${labels[filter].text} items.`}
+      </p>
+      {visibleItems.length > 0 && (
+        <ul className="review-list">
+          {visibleItems.map((item) => (
+            <li className="review-item" key={item.id}>
+              <h3>{SLOT_LABELS[item.slot]}</h3>
+              <span className={`status status-${item.label}`}>
+                <span aria-hidden="true">{labels[item.label].icon}</span>
+                {labels[item.label].text}
+              </span>
+              {item.quote !== null && (
+                <div className="review-evidence">
+                  <button
+                    type="button"
+                    className="quote-button"
+                    onClick={() => onQuote(item)}
+                  >
+                    {item.quote}
+                  </button>
+                </div>
+              )}
+              <WhyLabel item={item} />
+            </li>
+          ))}
+        </ul>
+      )}
     </>
   );
 }
