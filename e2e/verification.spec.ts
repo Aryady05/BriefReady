@@ -239,6 +239,34 @@ test("double submits and reset do not publish stale results", async ({
   await expect(page.locator(".source-text")).toHaveText("A fresh message");
 });
 
+test("refresh clears the draft without resubmitting it", async ({ page }) => {
+  let submissions = 0;
+  await page.route("**/api/analyze", async (route) => {
+    submissions++;
+    await route.fulfill({ json: { checkerMode: "required", items: [] } });
+  });
+  await page.goto("/");
+  await analyze(page, "Build a modern website quickly");
+  await expect(
+    page.getByText("Copy your draft before refreshing or closing this page."),
+  ).toBeVisible();
+  await page.getByRole("tab", { name: "Brief" }).click();
+  await page.getByRole("textbox", { name: "Deadline" }).fill("21 July");
+
+  await page.reload();
+  await expect(
+    page.getByRole("textbox", { name: "Client request" }),
+  ).toHaveValue("");
+  await expect(page.getByRole("button", { name: "Copy all" })).toBeDisabled();
+  await expect(page.locator(".review-item")).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Deadline" })).toHaveCount(0);
+  expect(submissions).toBe(1);
+
+  await analyze(page, "A fresh message");
+  expect(submissions).toBe(2);
+  await expect(page.locator(".source-text")).toHaveText("A fresh message");
+});
+
 test("rerun approval protects the previous review and keeps removed question edits", async ({
   page,
 }) => {

@@ -585,7 +585,10 @@ export default function BriefReady() {
 
             <div className="copy-toolbar">
               <p className="copy-notice" role="status">
-                {copyNotice}
+                {copyNotice ||
+                  (review
+                    ? "Copy your draft before refreshing or closing this page."
+                    : "")}
               </p>
               <label className="sr-only" htmlFor="copy-format">
                 Copy format

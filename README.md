@@ -8,12 +8,20 @@ BriefReady turns one informal client request into an editable project brief, del
 
 Use Node.js 24.15 or newer and npm.
 
-1. Run `npm ci`.
-2. For a new checkout, copy `.env.example` to `.env.local`. Configure `GROQ_API_KEY`, `LLM_MODEL`, `LLM_MODEL_CHECKER`, and `LLM_FALLBACK_MODELS`. An existing root `.env` also works. Local overrides take precedence.
-3. Run `npm run dev` and open [localhost:3000](http://localhost:3000).
-4. Optionally set `ANALYZE_CHECKER=off` to skip the second model call. The checker defaults to `on` when the variable is unset or blank.
+1. Run `git clone https://github.com/Aryady05/BriefReady.git`, `cd BriefReady`, then `npm ci`.
+2. Copy `.env.example` to `.env.local`. Set `GROQ_API_KEY` to your server-only Groq key, then configure the production model pair shown below. An existing root `.env` also works. Local overrides take precedence.
+3. Run `npm run dev` and open [localhost:3000](http://localhost:3000). Select **Vague website** and click **Try example**, then **Analyze request**.
+4. In **Review**, inspect the labels and quotes. Open **Brief** to make edits, then check **Checklist** and **Questions**. Choose plain text or Markdown and use **Copy all** to keep a copy. Refreshing the page clears the request, results, and edits.
 
-The server startup check requires the key and model variables. Keep both local environment files out of Git. On Windows, use `npm.cmd` and `npx.cmd` if PowerShell blocks the script shims.
+```dotenv
+LLM_MODEL=openai/gpt-oss-120b
+LLM_MODEL_CHECKER=openai/gpt-oss-20b
+LLM_FALLBACK_MODELS=openai/gpt-oss-20b,openai/gpt-oss-120b
+```
+
+The server startup check requires the key and model variables. Keep both local environment files out of Git. Optionally set `ANALYZE_CHECKER=off` to skip the checker. It defaults to `on` when unset or blank. On Windows, use `npm.cmd` and `npx.cmd` if PowerShell blocks the script shims.
+
+To test from a clean checkout without Groq calls, run `npm run lint`, `npm run typecheck`, `npm test`, `npx playwright install chromium`, then `npm run test:e2e`. The browser suite starts its own test server with fixture credentials and intercepts analysis requests.
 
 ## Architecture
 
@@ -29,12 +37,12 @@ The server startup check requires the key and model variables. Keep both local e
 | --------------------- | -------------------------------------------------- | --------------------------------------- |
 | Lint                  | `npm run lint`                                     | Passed                                  |
 | TypeScript            | `npm run typecheck`                                | Passed                                  |
-| Unit and route tests  | `npm test`                                         | 228 passed                              |
+| Unit and route tests  | `npm test`                                         | 229 passed                              |
 | Adversarial requests  | `npm test -- src/lib/analysis/adversarial.test.ts` | 30 of 30 passed (100%)                  |
 | Production build      | `npm run build`                                    | Passed                                  |
-| Chromium verification | `npm run test:e2e`                                 | 28 passed in development and production |
+| Chromium verification | `npm run test:e2e`                                 | 29 passed against the production build  |
 
-The table records the current regression suite. Adapter tests use mocked fetch, including timeout, quota, deadline, fallback, schema, and throttle cases. The suite verifies that the built-in example has zero Confirmed items even when both models approve the generic website term. It also checks detailed bakery evidence, sequential batching, quota waits, and continued review after a failed batch.
+The table records the current regression suite. Adapter tests use mocked fetch, including timeout, quota, deadline, fallback, schema, and throttle cases. The suite verifies that the built-in example has zero Confirmed items even when both models approve the generic website term. It also checks detailed bakery evidence, sequential batching, quota waits, and continued review after a failed batch. The browser suite checks that refresh clears the draft and edits without sending another analysis request and that a fresh request can be analysed afterwards.
 
 ### Provider verification
 
@@ -78,7 +86,7 @@ The Vercel build completed with four warning lines: two warn that the existing o
 
 ### QA release verification
 
-The current [Vercel deployment](https://vercel.com/astro-byte1/briefready/71W865sVayzEPDU8UiUuroMtBrkM) runs commit `b0e86306ef76011bc8bc1793bd4a0126aa0008ec`. All 28 public Chromium tests passed, including re-analysis approval and retention of removed question edits. Axe found zero violations in the five tested states in both themes. Both public live pipeline checks passed. The real browser flow took 2,614 ms, including quote navigation, editing, undo, copying, and reset. It had zero console warnings or errors, zero failed requests, and zero provider key matches across the six application scripts it downloaded.
+The earlier [QA deployment](https://vercel.com/astro-byte1/briefready/71W865sVayzEPDU8UiUuroMtBrkM) ran commit `b0e86306ef76011bc8bc1793bd4a0126aa0008ec`. All 28 public Chromium tests passed, including re-analysis approval and retention of removed question edits. Axe found zero violations in the five tested states in both themes. Both public live pipeline checks passed. The real browser flow took 2,614 ms, including quote navigation, editing, undo, copying, and reset. It had zero console warnings or errors, zero failed requests, and zero provider key matches across the six application scripts it downloaded.
 
 Vercel reported the same four build warning lines as the initial Groq deployment, two about the open Node engine range and two about npm's host-provided `cache-dir` option. The local production build emitted no warnings.
 
